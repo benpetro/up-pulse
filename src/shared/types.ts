@@ -299,6 +299,152 @@ export interface InvestmentContributionItem {
   deepLinkURL: string | null;
 }
 
+export type BetasharesAccountType = 'trust' | 'kids' | 'personal';
+export type BetasharesOrderSide = 'buy' | 'sell';
+export type BetasharesOrderKind = 'recurring' | 'drp' | 'market' | 'limit';
+export type BetasharesPriceSource = 'yahoo_asx' | 'last_order';
+
+export interface RawBetasharesEmailInput {
+  messageId?: string;
+  from?: string;
+  subject?: string;
+  date?: string;
+  bodyText: string;
+}
+
+export interface BetasharesOrderEvent {
+  id: string;
+  messageId?: string;
+  accountKey: string;
+  accountName: string;
+  accountType: BetasharesAccountType;
+  side: BetasharesOrderSide;
+  orderKind: BetasharesOrderKind;
+  ticker: string;
+  etfName: string;
+  filledDate: string; // YYYY-MM-DD
+  averagePriceAud: number;
+  quantity: number;
+  totalCents: number;
+}
+
+export interface BetasharesDistributionEvent {
+  id: string;
+  messageId?: string;
+  accountKey: string;
+  accountName: string;
+  accountType: BetasharesAccountType;
+  ticker: string;
+  etfName?: string;
+  paidDate: string; // YYYY-MM-DD
+  distributionPerUnitAud: number;
+  unitsHeld: number;
+  amountCents: number;
+  reinvested: boolean;
+}
+
+export interface BetasharesStoreData {
+  version: 1;
+  lastSyncedAt: string | null;
+  lastEmailDate: string | null;
+  orders: BetasharesOrderEvent[];
+  distributions: BetasharesDistributionEvent[];
+}
+
+export interface BetasharesHolding {
+  ticker: string;
+  etfName: string;
+  units: number;
+  orderUnits: number;
+  checkpointUnits: number | null;
+  checkpointDate: string | null;
+  unitsAdjustedFromCheckpoint: boolean;
+  avgCostAud: number;
+  costBasisCents: number;
+  livePriceAud: number;
+  prevCloseAud: number | null;
+  dayChangePct: number | null;
+  dayChangeCents: number;
+  priceSource: BetasharesPriceSource;
+  marketValueCents: number;
+  unrealisedGainCents: number;
+  unrealisedGainPct: number | null;
+  distributionsCents: number;
+  totalReturnCents: number;
+  totalReturnPct: number | null;
+  allocationPct: number;
+  orderCount: number;
+  lastOrderDate: string | null;
+}
+
+export interface BetasharesAccountPortfolio {
+  accountKey: string;
+  accountName: string;
+  accountType: BetasharesAccountType;
+  marketValueCents: number;
+  costBasisCents: number;
+  unrealisedGainCents: number;
+  unrealisedGainPct: number | null;
+  dayChangeCents: number;
+  dayChangePct: number | null;
+  distributionsCents: number;
+  totalReturnCents: number;
+  totalReturnPct: number | null;
+  holdings: BetasharesHolding[];
+  orderCount: number;
+  distributionCount: number;
+}
+
+export interface BetasharesPortfolioSummary {
+  lastSyncedAt: string | null;
+  lastEmailDate: string | null;
+  quotesFetchedAt: string;
+  liveQuoteCount: number;
+  totalTickerCount: number;
+  totals: {
+    marketValueCents: number;
+    costBasisCents: number;
+    unrealisedGainCents: number;
+    unrealisedGainPct: number | null;
+    dayChangeCents: number;
+    dayChangePct: number | null;
+    distributionsCents: number;
+    totalReturnCents: number;
+    totalReturnPct: number | null;
+  };
+  consolidatedHoldings: BetasharesHolding[];
+  portfolios: BetasharesAccountPortfolio[];
+  recentOrders: BetasharesOrderEvent[];
+  recentDistributions: BetasharesDistributionEvent[];
+}
+
+export interface BetasharesSyncStatus {
+  lastSyncedAt: string | null;
+  lastEmailDate: string | null;
+  orderCount: number;
+  distributionCount: number;
+  portfolios: Array<{
+    accountKey: string;
+    accountName: string;
+    accountType: BetasharesAccountType;
+    orderCount: number;
+    distributionCount: number;
+    tickers: string[];
+  }>;
+}
+
+export interface ImportBetasharesEventsResult {
+  addedOrders: number;
+  addedDistributions: number;
+  skippedDuplicates: number;
+  unparsedCount: number;
+  totalOrders: number;
+  totalDistributions: number;
+  lastSyncedAt: string;
+  lastEmailDate: string | null;
+  portfolios: BetasharesSyncStatus['portfolios'];
+}
+
 export interface InvestmentsSection {
   totalInvestedCents: number;
   returnedCents: number;
@@ -320,6 +466,7 @@ export interface InvestmentsSection {
   timeseries: InvestmentTimeseriesBucket[];
   platforms: InvestmentPlatformBreakdown[];
   recentContributions: InvestmentContributionItem[];
+  betashares: BetasharesPortfolioSummary | null;
 }
 
 export interface DashboardSnapshotMeta {

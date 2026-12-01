@@ -383,6 +383,10 @@ select:focus-visible,
   display: none;
 }
 
+.up-show-narrow {
+  display: none;
+}
+
 .up-icon-btn {
   appearance: none;
   border: 1px solid var(--up-border);
@@ -1967,6 +1971,209 @@ select:focus-visible,
 }
 
 /* ============================================================
+   BETASHARES LIVE PORTFOLIOS & ASX VALUATIONS
+   ============================================================ */
+.up-bs-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.up-bs-header-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.up-bs-sync-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--up-text-muted);
+}
+
+.up-bs-accounts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+}
+
+.up-bs-account-card {
+  appearance: none;
+  border: 1px solid var(--up-border);
+  background-color: var(--up-surface-raised);
+  border-radius: var(--up-radius-md);
+  padding: 11px 13px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  transition: border-color 160ms var(--up-ease), background-color 160ms var(--up-ease),
+    transform 160ms var(--up-ease);
+}
+
+.up-bs-account-card:hover {
+  border-color: var(--up-teal-border);
+  transform: translateY(-1px);
+}
+
+.up-bs-account-card.is-active {
+  background-color: var(--up-surface);
+  border-color: var(--up-emerald);
+  background-image: linear-gradient(
+    135deg,
+    var(--up-emerald-bg) 0%,
+    transparent 75%
+  );
+  box-shadow: var(--up-shadow-sm);
+}
+
+.up-bs-account-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.up-bs-account-name {
+  font-size: 13px;
+  font-weight: 680;
+  color: var(--up-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.up-bs-type-tag {
+  font-size: 11px;
+  font-weight: 650;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background-color: var(--up-indigo-bg);
+  color: var(--up-indigo-strong);
+  flex-shrink: 0;
+}
+
+.up-bs-account-val {
+  font-size: 17px;
+  font-weight: 760;
+  letter-spacing: -0.02em;
+  color: var(--up-text);
+}
+
+.up-bs-account-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--up-text-muted);
+}
+
+.up-ticker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 760;
+  letter-spacing: 0.01em;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background-color: var(--up-surface-raised);
+  border: 1px solid var(--up-border);
+  color: var(--up-text);
+}
+
+.up-bs-etf-name {
+  max-width: 210px;
+}
+
+.up-bs-alloc-bar {
+  height: 12px;
+  width: 100%;
+  border-radius: 99px;
+  background-color: var(--up-surface-raised);
+  overflow: hidden;
+  display: flex;
+  gap: 2px;
+}
+
+.up-bs-alloc-seg {
+  height: 100%;
+  transition: width 260ms var(--up-ease);
+}
+
+.up-bs-activity-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--up-border-subtle);
+  flex-wrap: wrap;
+}
+
+.up-bs-empty {
+  background-color: var(--up-surface);
+  background-image: linear-gradient(
+    115deg,
+    var(--up-teal-bg) 0%,
+    transparent 55%,
+    var(--up-indigo-bg) 100%
+  );
+  border: 1px solid var(--up-teal-border);
+  border-radius: var(--up-radius-lg);
+  padding: 16px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.up-bs-empty-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.up-wealth-btn {
+  appearance: none;
+  border: 1px solid var(--up-emerald-border);
+  background-color: var(--up-emerald-bg);
+  color: var(--up-emerald-strong);
+  font-size: 13px;
+  font-weight: 660;
+  padding: 7px 13px;
+  border-radius: 9px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  transition: background-color 150ms var(--up-ease), border-color 150ms var(--up-ease),
+    transform 150ms var(--up-ease);
+}
+
+.up-wealth-btn:hover:not(:disabled) {
+  border-color: var(--up-emerald);
+  transform: translateY(-1px);
+}
+
+.up-wealth-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* ============================================================
    RESPONSIVE CONTAINER QUERIES (AUX_PANE vs GLOBAL)
    ============================================================ */
 @container (max-width: 920px) {
@@ -2043,6 +2250,23 @@ select:focus-visible,
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .up-bs-accounts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .up-bs-account-card {
+    padding: 9px 10px;
+  }
+
+  .up-bs-account-val {
+    font-size: 15px;
+  }
+
+  .up-bs-etf-name {
+    max-width: 145px;
+  }
+
   .up-seg-btn {
     padding: 5px 8px;
     font-size: 12.5px;
@@ -2081,6 +2305,16 @@ select:focus-visible,
 
   .up-hide-narrow {
     display: none;
+  }
+
+  .up-show-narrow {
+    display: inline;
+  }
+
+  .up-table th,
+  .up-table td {
+    padding: 8px 6px;
+    font-size: 12.5px;
   }
 }
 

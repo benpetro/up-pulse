@@ -5,6 +5,7 @@ import path from 'node:path';
 export interface DataDirPaths {
   dataDir: string;
   triageStatePath: string;
+  betasharesStatePath: string;
 }
 
 export function parseDataDirArg(argv: string[] = process.argv.slice(2)): string | null {
@@ -34,5 +35,6 @@ export function ensureDataDir(overrideDir?: string): DataDirPaths {
   return {
     dataDir: resolved,
     triageStatePath: path.join(resolved, 'state.json'),
+    betasharesStatePath: path.join(resolved, 'betashares.json'),
   };
 }

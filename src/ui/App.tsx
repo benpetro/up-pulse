@@ -31,6 +31,7 @@ export const App: React.FC = () => {
     fetchDrilldown,
     saveTriage,
     openExternalLink,
+    sendChatMessage,
   } = useUpPulseApp();
 
   const [drawerRequest, setDrawerRequest] = useState<DrawerRequest | null>(null);
@@ -120,6 +121,8 @@ export const App: React.FC = () => {
                 <InvestmentsView
                   snapshot={snapshot}
                   onOpenDrilldown={handleOpenDrilldown}
+                  canSendMessage={capabilities.message}
+                  onSendMessage={sendChatMessage}
                 />
               )}
             </main>

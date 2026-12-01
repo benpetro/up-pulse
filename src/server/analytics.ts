@@ -1,6 +1,7 @@
 import type {
   AccountScope,
   AccountSummary,
+  BetasharesPortfolioSummary,
   BillCadence,
   BillRadarDay,
   BillsAnalytics,
@@ -1425,6 +1426,7 @@ function buildInvestmentsSection(params: {
   daysInRange: number;
   livingSpendCents: number;
   totalInflowCents: number;
+  betashares?: BetasharesPortfolioSummary | null;
 }): InvestmentsSection {
   const {
     inRangeInvestments,
@@ -1626,6 +1628,7 @@ function buildInvestmentsSection(params: {
     timeseries,
     platforms,
     recentContributions,
+    betashares: params.betashares ?? null,
   };
 }
 
@@ -1636,6 +1639,7 @@ export function buildDashboardSnapshot(params: {
   range: DateRangePreset;
   excludeInvestments?: boolean;
   triageState: TriageState;
+  betashares?: BetasharesPortfolioSummary | null;
   todayYmd?: string;
 }): DashboardSnapshot {
   const { dataset, cacheHit, accountScope, range, triageState } = params;
@@ -1768,6 +1772,7 @@ export function buildDashboardSnapshot(params: {
     daysInRange,
     livingSpendCents,
     totalInflowCents: totalInflowAllCents,
+    betashares: params.betashares ?? null,
   });
 
   const timeseries = buildTimeseries(inRangeExternalForSpend, range, rangeStart, rangeEnd);

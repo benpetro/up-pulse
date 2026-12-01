@@ -491,6 +491,29 @@ export function useUpPulseApp() {
     [capabilities.openLinks],
   );
 
+  const sendChatMessage = useCallback(
+    async (text: string): Promise<boolean> => {
+      const app = appRef.current;
+      if (!app || !connectedRef.current || !capabilities.message) return false;
+      try {
+        const res = await app.sendMessage({
+          role: 'user',
+          content: [{ type: 'text', text }],
+        });
+        if (res?.isError) {
+          showToast('Host declined message request');
+          return false;
+        }
+        showToast('Sent Betashares sync request to chat');
+        return true;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Failed to send message');
+        return false;
+      }
+    },
+    [capabilities.message, showToast],
+  );
+
   return {
     connected,
     capabilities,
@@ -512,5 +535,6 @@ export function useUpPulseApp() {
     fetchDrilldown,
     saveTriage,
     openExternalLink,
+    sendChatMessage,
   };
 }

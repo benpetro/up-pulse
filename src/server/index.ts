@@ -11,12 +11,19 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import type {
   AccountScope,
+  BetasharesDistributionEvent,
+  BetasharesOrderEvent,
+  BetasharesPortfolioSummary,
   DashboardSnapshot,
   DashboardTab,
   DateRangePreset,
   LaunchPayload,
 } from '../shared/types.js';
 import { buildDashboardSnapshot, queryTransactionsDrilldown } from './analytics.js';
+import { AsxQuoteClient } from './asxQuotes.js';
+import { parseBetasharesEmail } from './betasharesParser.js';
+import { buildBetasharesPortfolioSummary } from './betasharesPortfolio.js';
+import { BetasharesStore } from './betasharesStore.js';
 import { ensureDataDir } from './dataDir.js';
 import { TriageStore } from './triageStore.js';
 import { UpMcpClient } from './upClient.js';
@@ -74,6 +81,17 @@ function formatSnapshotSummary(snapshot: DashboardSnapshot): string {
     );
   }
 
+  if (investments.betashares) {
+    const bs = investments.betashares;
+    const gainPctStr =
+      bs.totals.unrealisedGainPct !== null
+        ? ` (${bs.totals.unrealisedGainPct >= 0 ? '+' : ''}${bs.totals.unrealisedGainPct}%)`
+        : '';
+    lines.push(
+      `- Betashares Live Portfolios (${bs.portfolios.length}): Market Value ${fmtAud(bs.totals.marketValueCents)} | Cost Basis ${fmtAud(bs.totals.costBasisCents)} | Unrealised ${fmtAud(bs.totals.unrealisedGainCents)}${gainPctStr} | Distributions ${fmtAud(bs.totals.distributionsCents)}`,
+    );
+  }
+
   const topCats = categories.slice(0, 4);
   if (topCats.length > 0) {
     lines.push(
@@ -93,15 +111,39 @@ async function readAppHtml(): Promise<string> {
 export function createUpDashboardServer(options?: {
   dataDirOverride?: string;
   upClient?: UpMcpClient;
+  asxQuoteClient?: AsxQuoteClient;
 }): {
   server: McpServer;
   dataDir: string;
   upClient: UpMcpClient;
   triageStore: TriageStore;
+  betasharesStore: BetasharesStore;
+  asxQuoteClient: AsxQuoteClient;
 } {
-  const { dataDir, triageStatePath } = ensureDataDir(options?.dataDirOverride);
+  const { dataDir, triageStatePath, betasharesStatePath } = ensureDataDir(options?.dataDirOverride);
   const upClient = options?.upClient ?? new UpMcpClient();
   const triageStore = new TriageStore(triageStatePath);
+  const betasharesStore = new BetasharesStore(betasharesStatePath);
+  const asxQuoteClient = options?.asxQuoteClient ?? new AsxQuoteClient();
+
+  async function loadBetasharesSummary(forceRefresh = false): Promise<BetasharesPortfolioSummary | null> {
+    const storeData = await betasharesStore.load();
+    if (storeData.orders.length === 0 && storeData.distributions.length === 0) {
+      return null;
+    }
+    const tickers = Array.from(
+      new Set([
+        ...storeData.orders.map((o) => o.ticker),
+        ...storeData.distributions.map((d) => d.ticker),
+      ]),
+    );
+    const quotes = await asxQuoteClient.fetchQuotes(tickers, forceRefresh);
+    return buildBetasharesPortfolioSummary({
+      storeData,
+      quotes,
+      quotesFetchedAt: new Date().toISOString(),
+    });
+  }
 
   const server = new McpServer(
     {
@@ -181,9 +223,10 @@ export function createUpDashboardServer(options?: {
       const excludeInvestments = args?.excludeInvestments ?? true;
 
       try {
-        const [{ dataset, cacheHit }, triageState] = await Promise.all([
+        const [{ dataset, cacheHit }, triageState, betashares] = await Promise.all([
           upClient.getDataset(false),
           triageStore.load(),
+          loadBetasharesSummary(false),
         ]);
         const snapshot = buildDashboardSnapshot({
           dataset,
@@ -192,6 +235,7 @@ export function createUpDashboardServer(options?: {
           range,
           excludeInvestments,
           triageState,
+          betashares,
         });
 
         const launchPayload: LaunchPayload = {
@@ -260,9 +304,10 @@ export function createUpDashboardServer(options?: {
       const forceRefresh = args?.forceRefresh === true;
 
       try {
-        const [{ dataset, cacheHit }, triageState] = await Promise.all([
+        const [{ dataset, cacheHit }, triageState, betashares] = await Promise.all([
           upClient.getDataset(forceRefresh),
           triageStore.load(),
+          loadBetasharesSummary(forceRefresh),
         ]);
         const snapshot = buildDashboardSnapshot({
           dataset,
@@ -271,6 +316,7 @@ export function createUpDashboardServer(options?: {
           range,
           excludeInvestments,
           triageState,
+          betashares,
         });
 
         return {
@@ -420,9 +466,10 @@ export function createUpDashboardServer(options?: {
         const accountScope: AccountScope = args?.accountScope?.trim() || 'all';
         const range: DateRangePreset = args?.range ?? '30d';
         const excludeInvestments = args?.excludeInvestments ?? true;
-        const [{ dataset, cacheHit }, triageState] = await Promise.all([
+        const [{ dataset, cacheHit }, triageState, betashares] = await Promise.all([
           upClient.getDataset(false),
           triageStore.load(),
+          loadBetasharesSummary(false),
         ]);
         const snapshot = buildDashboardSnapshot({
           dataset,
@@ -431,6 +478,7 @@ export function createUpDashboardServer(options?: {
           range,
           excludeInvestments,
           triageState,
+          betashares,
         });
 
         const topBills = snapshot.bills.items
@@ -477,7 +525,162 @@ export function createUpDashboardServer(options?: {
     },
   );
 
-  return { server, dataDir, upClient, triageStore };
+  const ACCOUNT_TYPE_SCHEMA = z.enum(['trust', 'kids', 'personal']);
+  const ORDER_SIDE_SCHEMA = z.enum(['buy', 'sell']);
+  const ORDER_KIND_SCHEMA = z.enum(['recurring', 'drp', 'market', 'limit']);
+
+  registerAppTool(
+    server,
+    'import_betashares_events',
+    {
+      title: 'Import Betashares Events',
+      description:
+        'Parse and persist Betashares Direct filled order and distribution notification emails (or pre-parsed events) into local plugin storage with deduplication.',
+      inputSchema: {
+        rawEmails: z
+          .array(
+            z.object({
+              messageId: z.string().optional(),
+              from: z.string().optional(),
+              subject: z.string().optional(),
+              date: z.string().optional(),
+              bodyText: z.string(),
+            }),
+          )
+          .optional()
+          .describe('Plain-text Betashares Direct notification emails to parse and import.'),
+        orders: z
+          .array(
+            z.object({
+              id: z.string().min(1),
+              messageId: z.string().optional(),
+              accountKey: z.string().min(1),
+              accountName: z.string().min(1),
+              accountType: ACCOUNT_TYPE_SCHEMA,
+              side: ORDER_SIDE_SCHEMA,
+              orderKind: ORDER_KIND_SCHEMA,
+              ticker: z.string().min(1),
+              etfName: z.string().min(1),
+              filledDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+              averagePriceAud: z.number().positive(),
+              quantity: z.number().positive(),
+              totalCents: z.number().int().positive(),
+            }),
+          )
+          .optional()
+          .describe('Optional pre-parsed Betashares order events.'),
+        distributions: z
+          .array(
+            z.object({
+              id: z.string().min(1),
+              messageId: z.string().optional(),
+              accountKey: z.string().min(1),
+              accountName: z.string().min(1),
+              accountType: ACCOUNT_TYPE_SCHEMA,
+              ticker: z.string().min(1),
+              etfName: z.string().optional(),
+              paidDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+              distributionPerUnitAud: z.number().nonnegative(),
+              unitsHeld: z.number().positive(),
+              amountCents: z.number().int().positive(),
+              reinvested: z.boolean(),
+            }),
+          )
+          .optional()
+          .describe('Optional pre-parsed Betashares distribution events.'),
+        replaceAll: z
+          .boolean()
+          .optional()
+          .describe('If true, replaces existing Betashares store contents instead of merging.'),
+      },
+      _meta: {
+        ui: {
+          visibility: ['model', 'app'],
+        },
+      },
+    },
+    async (args) => {
+      try {
+        const parsedOrders: BetasharesOrderEvent[] = [...(args?.orders ?? [])];
+        const parsedDistributions: BetasharesDistributionEvent[] = [...(args?.distributions ?? [])];
+        let unparsedCount = 0;
+
+        for (const email of args?.rawEmails ?? []) {
+          const parsed = parseBetasharesEmail(email);
+          if (parsed.kind === 'unknown') {
+            unparsedCount += 1;
+          } else {
+            parsedOrders.push(...parsed.orders);
+            parsedDistributions.push(...parsed.distributions);
+          }
+        }
+
+        const result = await betasharesStore.mergeEvents({
+          orders: parsedOrders,
+          distributions: parsedDistributions,
+          replaceAll: args?.replaceAll === true,
+          unparsedCount,
+        });
+
+        upClient.invalidateCache();
+
+        return {
+          content: [
+            {
+              type: 'text',
+              text: `Imported Betashares events: +${result.addedOrders} orders, +${result.addedDistributions} distributions (${result.skippedDuplicates} duplicates skipped, ${result.unparsedCount} unparsed). Totals: ${result.totalOrders} orders, ${result.totalDistributions} distributions across ${result.portfolios.length} portfolio(s).`,
+            },
+          ],
+          structuredContent: result as unknown as Record<string, unknown>,
+        };
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Failed to import Betashares events.';
+        return {
+          isError: true,
+          content: [{ type: 'text', text: message }],
+          structuredContent: { error: message },
+        };
+      }
+    },
+  );
+
+  registerAppTool(
+    server,
+    'get_betashares_sync_status',
+    {
+      title: 'Get Betashares Sync Status',
+      description:
+        'Return the current local Betashares sync metadata (lastSyncedAt, lastEmailDate, order/distribution counts, and portfolio summaries) for incremental email syncing.',
+      inputSchema: {},
+      _meta: {
+        ui: {
+          visibility: ['model', 'app'],
+        },
+      },
+    },
+    async () => {
+      try {
+        const status = await betasharesStore.getSyncStatus();
+        const summary =
+          status.orderCount === 0 && status.distributionCount === 0
+            ? 'No Betashares events synced yet. Run a Gmail search for orders@notification.betashares.com.au and updates@account.betashares.com.au, then pass rawEmails to import_betashares_events.'
+            : `Betashares sync status: ${status.orderCount} orders, ${status.distributionCount} distributions across ${status.portfolios.length} portfolio(s). Last email date: ${status.lastEmailDate ?? 'none'}. Last synced: ${status.lastSyncedAt ?? 'never'}.`;
+        return {
+          content: [{ type: 'text', text: summary }],
+          structuredContent: status as unknown as Record<string, unknown>,
+        };
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Failed to read Betashares sync status.';
+        return {
+          isError: true,
+          content: [{ type: 'text', text: message }],
+          structuredContent: { error: message },
+        };
+      }
+    },
+  );
+
+  return { server, dataDir, upClient, triageStore, betasharesStore, asxQuoteClient };
 }
 
 async function main(): Promise<void> {

@@ -19,10 +19,13 @@ import {
   formatFullDate,
   formatShortDate,
 } from '../utils/format.js';
+import { BetasharesPortfolioPanel } from './BetasharesPortfolioPanel.js';
 
 interface InvestmentsViewProps {
   snapshot: DashboardSnapshot;
   onOpenDrilldown: (title: string, subtitle: string, query: TransactionsDrilldownInput) => void;
+  canSendMessage: boolean;
+  onSendMessage: (text: string) => Promise<boolean>;
 }
 
 const PLATFORM_COLORS = ['#10B981', '#0D9488', '#6366F1', '#38BDF8', '#34D399', '#818CF8'];
@@ -30,6 +33,8 @@ const PLATFORM_COLORS = ['#10B981', '#0D9488', '#6366F1', '#38BDF8', '#34D399', 
 export const InvestmentsView: React.FC<InvestmentsViewProps> = ({
   snapshot,
   onOpenDrilldown,
+  canSendMessage,
+  onSendMessage,
 }) => {
   const { investments, meta } = snapshot;
   const [ledgerQuery, setLedgerQuery] = useState('');
@@ -84,24 +89,29 @@ export const InvestmentsView: React.FC<InvestmentsViewProps> = ({
     );
   }, [investments.recentContributions, ledgerQuery]);
 
-  const hasData =
+  const hasUpFlowData =
     investments.contributionCount > 0 || investments.totalInvestmentSaverBalanceCents > 0;
-
-  if (!hasData) {
-    return (
-      <section className="up-state-box">
-        <Sparkles size={24} color="var(--up-emerald-strong)" />
-        <h2 className="up-panel-title">No investment transfers in this window</h2>
-        <p className="up-panel-sub" style={{ maxWidth: 420 }}>
-          Switch the range to 6M or 12M, or select All Accounts to view your investment contributions and wealth accumulation.
-        </p>
-      </section>
-    );
-  }
 
   return (
     <>
-      {/* 4-Card Wealth KPI Strip */}
+      {/* Betashares Live Portfolios & ASX Valuations */}
+      <BetasharesPortfolioPanel
+        betashares={investments.betashares}
+        canSendMessage={canSendMessage}
+        onSendMessage={onSendMessage}
+      />
+
+      {!hasUpFlowData ? (
+        <section className="up-state-box">
+          <Sparkles size={24} color="var(--up-emerald-strong)" />
+          <h2 className="up-panel-title">No Up investment transfers in this window</h2>
+          <p className="up-panel-sub" style={{ maxWidth: 420 }}>
+            Switch the range to 6M or 12M, or select All Accounts to view your Up Bank investment transfers and cash flow allocation.
+          </p>
+        </section>
+      ) : (
+        <>
+          {/* 4-Card Wealth KPI Strip */}
       <section className="up-kpi-grid" aria-label="Investment wealth metrics">
         <div className="up-kpi-card is-wealth">
           <div className="up-kpi-header">
@@ -448,6 +458,8 @@ export const InvestmentsView: React.FC<InvestmentsViewProps> = ({
           </div>
         )}
       </section>
+        </>
+      )}
     </>
   );
 };
