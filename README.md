@@ -30,9 +30,18 @@ An Antigravity MCP App plugin for **Up Bank** that connects directly to your liv
 
 4. Reload or open **Up Pulse** from the Antigravity sidebar or side pane `+` menu.
 
-## Authentication
+## Authentication & Keeping Data Fresh
 
-Reads the existing Antigravity Up Bank OAuth session from `~/.gemini/antigravity/mcp_oauth_tokens.json` (key `https://mcp.up.com.au/mcp`) with automatic refresh-token renewal. Optional fallback: `UP_API_TOKEN`.
+- **Up Bank (Automatic / Live)**: Reads the existing Antigravity Up Bank OAuth session from `~/.gemini/antigravity/mcp_oauth_tokens.json` (key `https://mcp.up.com.au/mcp`) with automatic refresh-token renewal (optional fallback: `UP_API_TOKEN`). New Up Bank transactions and live ASX ETF quotes (`*.AX`) update automatically whenever you open or refresh **Up Pulse**.
+- **Betashares Direct (On-Demand / Scheduled Gmail Sync)**: Because Betashares Direct has no public retail API, new trade confirmations and distributions are synced from Gmail using the bundled `sync-betashares` skill or `npm run sync:betashares`:
+
+  ```bash
+  npm run sync:betashares           # Incremental sync (after lastEmailDate - 2 days)
+  npm run sync:betashares -- --full # Full historical backfill
+  npm run sync:betashares -- --dry-run
+  ```
+
+  Supported flags: `--full`, `--replace`, `--since YYYY-MM-DD`, `--account <email>`, `--data-dir <path>`, `--dry-run`. Pair with Antigravity `/schedule` or `/automation` for hands-free recurring syncs.
 
 ## Development & Testing
 

@@ -23,14 +23,7 @@ Call `open_up_dashboard` with optional parameters:
 
 The tool opens the interactive **Up Pulse** MCP App in the side pane (`aux_pane`) or left sidebar (`global`) and returns a concise live financial summary. For text-only Q&A without opening the dashboard, you may also call `get_up_spending_insights`.
 
-## Syncing Betashares Direct Portfolios (Incremental Gmail Sync)
+## Syncing Betashares Direct Portfolios
 
-When the user asks to sync their Betashares Direct holdings, orders, or distributions (or clicks **Sync Gmail** in the Investments tab):
-
-1. Call `get_betashares_sync_status` first to check `lastEmailDate`, `orderCount`, and `distributionCount`.
-2. Search the user's Gmail for Betashares Direct notifications:
-   - Base query: `(from:orders@notification.betashares.com.au OR from:updates@account.betashares.com.au)`
-   - If `lastEmailDate` is present (e.g. `YYYY-MM-DD`), narrow incrementally with `after:<YYYY/MM/DD>` (subtracting 2 days as a safety buffer — deduplication is automatic).
-3. Read the plain-text bodies of matching messages and pass them in batches to `import_betashares_events` using `rawEmails: [{ messageId, from, subject, date, bodyText }]`.
-4. After importing, call `open_up_dashboard` with `initialTab: 'investments'` (or summarize the updated holdings and live ASX valuations).
+When the user asks to sync their Betashares Direct holdings, orders, or distributions (or clicks **Sync Gmail** in the Investments tab), use the `sync-betashares` skill.
 

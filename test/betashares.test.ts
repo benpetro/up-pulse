@@ -14,6 +14,7 @@ import { parseBetasharesEmail } from '../src/server/betasharesParser.js';
 import { buildBetasharesPortfolioSummary } from '../src/server/betasharesPortfolio.js';
 import { BetasharesStore } from '../src/server/betasharesStore.js';
 import { createUpDashboardServer } from '../src/server/index.js';
+import { buildGmailSyncQuery } from '../scripts/sync-betashares.js';
 
 const TRUST_BUY_EMAIL_1 = {
   messageId: 'msg-trust-order-001',
@@ -393,5 +394,27 @@ describe('Betashares Parser, Store, Quotes & Valuation Engine', () => {
       await server.close();
       await fs.rm(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it('builds full and incremental Gmail sync queries with 2-day overlap and since override', () => {
+    const empty = buildGmailSyncQuery({ lastEmailDate: null });
+    assert.equal(empty.mode, 'full');
+    assert.equal(empty.cutoffYmd, null);
+    assert.ok(!empty.query.includes('after:'));
+
+    const inc = buildGmailSyncQuery({ lastEmailDate: '2026-11-24' });
+    assert.equal(inc.mode, 'incremental');
+    assert.equal(inc.cutoffYmd, '2026-11-22');
+    assert.ok(inc.query.includes('after:2026/11/22'));
+
+    const forcedFull = buildGmailSyncQuery({ full: true, lastEmailDate: '2026-11-24' });
+    assert.equal(forcedFull.mode, 'full');
+    assert.equal(forcedFull.cutoffYmd, null);
+    assert.ok(!forcedFull.query.includes('after:'));
+
+    const sinceOverride = buildGmailSyncQuery({ sinceYmd: '2026-10-01', lastEmailDate: '2026-11-24' });
+    assert.equal(sinceOverride.mode, 'incremental');
+    assert.equal(sinceOverride.cutoffYmd, '2026-10-01');
+    assert.ok(sinceOverride.query.includes('after:2026/10/01'));
   });
 });
