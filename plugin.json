@@ -1,0 +1,14 @@
+{
+  "name": "up-dashboard",
+  "displayName": "Up Pulse",
+  "description": "Interactive Up Bank financial dashboard MCP App for live spending analytics, upcoming recurring bills radar, avoidable expense leak detection with What-If savings simulation, and isolated investment wealth tracking.",
+  "version": "1.0.0",
+  "author": "benpetro",
+  "repository": "https://github.com/benpetro/up-pulse",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Open Up Pulse to review my spending trends and cashflow this month",
+    "Check my upcoming Up Bank bills for the next 30 days and see if my balances cover them",
+    "Hunt for avoidable expenses, subscription price creep, and convenience spend leaks in my Up accounts"
+  ]
+}

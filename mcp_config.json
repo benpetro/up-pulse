@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "up-dashboard": {
+      "command": "bash",
+      "args": ["${PLUGIN_ROOT}/bin/up-dashboard-server", "--data-dir=${PLUGIN_DATA}"]
+    }
+  }
+}
