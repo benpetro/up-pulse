@@ -84,13 +84,18 @@ function computeHoldingForTicker(params: {
     checkpointDate = latestCheckpoint.paidDate;
 
     let postCheckpointOrderUnits = 0;
+    let hasExitOnOrAfterCheckpoint = false;
     for (const order of sortedOrders) {
       if (order.filledDate > checkpointDate) {
         postCheckpointOrderUnits += order.side === 'buy' ? order.quantity : -order.quantity;
       }
+      if (order.side === 'sell' && order.filledDate >= checkpointDate) {
+        hasExitOnOrAfterCheckpoint = true;
+      }
     }
     const reconciledUnits = Math.max(0, checkpointUnits + postCheckpointOrderUnits);
-    if (reconciledUnits - orderUnits > 0.0005) {
+    const closedOut = orderUnits <= 0.0001 && hasExitOnOrAfterCheckpoint;
+    if (!closedOut && reconciledUnits - orderUnits > 0.0005) {
       effectiveUnits = reconciledUnits;
       unitsAdjustedFromCheckpoint = true;
     }
@@ -257,6 +262,9 @@ export function buildBetasharesPortfolioSummary(params: {
     }
 
     const holdings = finalizeAllocations(rawHoldings);
+    if (holdings.length === 0) {
+      continue;
+    }
     const accDistCents = acc.distributions.reduce((s, d) => s + d.amountCents, 0);
     const totals = aggregatePortfolioTotals(holdings, accDistCents);
 
@@ -269,6 +277,10 @@ export function buildBetasharesPortfolioSummary(params: {
       orderCount: acc.orders.length,
       distributionCount: acc.distributions.length,
     });
+  }
+
+  if (portfolios.length === 0) {
+    return null;
   }
 
   portfolios.sort(
@@ -351,7 +363,7 @@ export function buildBetasharesPortfolioSummary(params: {
   }
 
   const consolidatedHoldings = finalizeAllocations(consolidatedRaw);
-  const totalDistCents = storeData.distributions.reduce((s, d) => s + d.amountCents, 0);
+  const totalDistCents = portfolios.reduce((s, p) => s + p.distributionsCents, 0);
   const totals = aggregatePortfolioTotals(consolidatedHoldings, totalDistCents);
 
   const liveQuoteCount = Array.from(allTickers).filter((t) => quotes.has(t)).length;

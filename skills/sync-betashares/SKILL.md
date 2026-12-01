@@ -29,4 +29,17 @@ Syncs Betashares Direct trade confirmations and distribution emails from Gmail i
 
 ## Automation
 
-Incremental syncs typically finish in ~2 seconds and deduplicate by `Order ID` and message ID, making them safe to pair with `/schedule` or `/automation` for hands-free daily or weekly portfolio updates.
+Incremental syncs typically finish in ~2 seconds and deduplicate by `Order ID`, message ID, and per-account CSV watermarks, making them safe to pair with `/schedule` or `/automation` for hands-free daily or weekly portfolio updates.
+
+## Authoritative CSV Import (Transfers / Historical Fixes)
+
+If you transferred holdings between Betashares accounts or want exact historical cost basis from official Betashares Direct CSV exports, run:
+
+```bash
+node --import tsx ~/.gemini/config/plugins/up-dashboard/scripts/import-betashares-csv.ts \
+  --file /path/to/betashares-transactions.csv \
+  --account-name "<Account Name>" \
+  --account-type <trust|kids|personal>
+```
+
+Each CSV import replaces that account's events cleanly and sets an account watermark so future Gmail syncs only append newer post-CSV emails.

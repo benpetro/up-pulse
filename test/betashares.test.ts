@@ -11,6 +11,7 @@ import type {
 } from '../src/shared/types.js';
 import { AsxQuoteClient } from '../src/server/asxQuotes.js';
 import { parseBetasharesEmail } from '../src/server/betasharesParser.js';
+import { parseBetasharesCsv } from '../src/server/betasharesCsvParser.js';
 import { buildBetasharesPortfolioSummary } from '../src/server/betasharesPortfolio.js';
 import { BetasharesStore } from '../src/server/betasharesStore.js';
 import { createUpDashboardServer } from '../src/server/index.js';
@@ -416,5 +417,114 @@ describe('Betashares Parser, Store, Quotes & Valuation Engine', () => {
     assert.equal(sinceOverride.mode, 'incremental');
     assert.equal(sinceOverride.cutoffYmd, '2026-10-01');
     assert.ok(sinceOverride.query.includes('after:2026/10/01'));
+  });
+
+  it('parses official Betashares CSV exports, hides transferred-out accounts, and enforces account watermarks', async () => {
+    const personalCsv = [
+      'Effective Date,Activity Type,Gross,Symbol,Brokerage,Price,Quantity,Details',
+      '22/08/2025,Securities transfer out,,A200:AU,,$140.00,-10.500000,""',
+      '16/07/2025,Distribution reinvestment,-$70.00,A200:AU,,$140.00,0.500000,""',
+      '16/07/2025,Distribution,$70.00,A200:AU,,,,""',
+      '01/07/2025,Buy,-$1300.00,A200:AU,,$130.00,10.000000,""',
+      '01/07/2025,Deposit,$1300.00,,,,,""',
+    ].join('\n');
+
+    const trustCsv = [
+      'Effective Date,Activity Type,Gross,Symbol,Brokerage,Price,Quantity,Details',
+      '15/10/2025,Buy,-$700.00,A200:AU,,$140.00,5.000000,""',
+      '22/08/2025,Securities transfer in,,A200:AU,,$140.00,10.500000,""',
+    ].join('\n');
+
+    const personalParsed = parseBetasharesCsv({
+      csvText: personalCsv,
+      accountName: 'Personal',
+      accountType: 'personal',
+      accountKey: 'personal',
+    });
+    const trustParsed = parseBetasharesCsv({
+      csvText: trustCsv,
+      accountName: 'Acme Family Trust',
+      accountType: 'trust',
+      accountKey: 'trust:acme-family-trust',
+    });
+
+    assert.equal(personalParsed.orders.length, 3);
+    assert.equal(personalParsed.distributions.length, 1);
+    assert.equal(personalParsed.distributions[0].reinvested, true);
+    assert.equal(personalParsed.skippedRows, 1); // Deposit skipped
+
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'up-pulse-bs-csv-'));
+    try {
+      const store = new BetasharesStore(path.join(tmpDir, 'betashares.json'));
+      // Seed an unrelated Kids account + stale Personal order that should be replaced
+      const kidsParsed = parseBetasharesEmail(KIDS_BUY_EMAIL);
+      await store.mergeEvents({
+        orders: [
+          ...kidsParsed.orders,
+          {
+            ...personalParsed.orders[0],
+            id: 'old-gmail-personal',
+            orderKind: 'market',
+            side: 'buy',
+            filledDate: '2025-05-01',
+          },
+        ],
+        distributions: [],
+      });
+
+      await store.mergeEvents({
+        orders: personalParsed.orders,
+        distributions: personalParsed.distributions,
+        replaceAccountKeys: [personalParsed.accountKey],
+        accountWatermarks: { [personalParsed.accountKey]: '2026-12-01' },
+      });
+      await store.mergeEvents({
+        orders: trustParsed.orders,
+        distributions: trustParsed.distributions,
+        replaceAccountKeys: [trustParsed.accountKey],
+        accountWatermarks: { [trustParsed.accountKey]: trustParsed.latestDate ?? '2025-10-15' },
+      });
+
+      // Stale pre-watermark Gmail email for Personal must be skipped, while Kids remains intact
+      const replayRes = await store.mergeEvents({
+        orders: [
+          {
+            ...personalParsed.orders[0],
+            id: 'stale-gmail-personal',
+            messageId: 'msg-stale-1',
+            side: 'buy',
+            filledDate: '2025-08-01',
+          },
+        ],
+        distributions: [],
+        respectWatermarks: true,
+      });
+      assert.equal(replayRes.addedOrders, 0);
+      assert.equal(replayRes.skippedDuplicates, 1);
+
+      const loaded = await store.load();
+      const quotes = await new AsxQuoteClient({
+        fetchImpl: async (url) => {
+          const u = String(url);
+          const price = u.includes('A200.AX') ? 150 : 85;
+          return new Response(
+            JSON.stringify({ chart: { result: [{ meta: { regularMarketPrice: price, chartPreviousClose: price - 1 } }] } }),
+            { status: 200 },
+          );
+        },
+      }).fetchQuotes(['A200', 'BGBL']);
+
+      const summary = buildBetasharesPortfolioSummary({ storeData: loaded, quotes });
+      assert.ok(summary);
+      // Personal transferred out to $0 -> hidden; only Acme Family Trust + Alex (Kids) remain
+      assert.equal(summary.portfolios.length, 2);
+      assert.ok(!summary.portfolios.some((p) => p.accountKey === 'personal'));
+      const trust = summary.portfolios.find((p) => p.accountKey === 'trust:acme-family-trust');
+      assert.ok(trust);
+      assert.equal(trust.holdings[0].units, 15.5);
+      assert.equal(trust.holdings[0].costBasisCents, 217000); // $1,470 + $700
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
   });
 });

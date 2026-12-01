@@ -134,6 +134,14 @@ export class BetasharesStore {
               ),
           )
         : [];
+      const accountWatermarks: Record<string, string> = {};
+      if (parsed.accountWatermarks && typeof parsed.accountWatermarks === 'object') {
+        for (const [k, v] of Object.entries(parsed.accountWatermarks)) {
+          if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) {
+            accountWatermarks[k] = v;
+          }
+        }
+      }
       return {
         version: 1,
         lastSyncedAt: typeof parsed.lastSyncedAt === 'string' ? parsed.lastSyncedAt : null,
@@ -141,6 +149,7 @@ export class BetasharesStore {
           typeof parsed.lastEmailDate === 'string'
             ? parsed.lastEmailDate
             : computeLastEmailDate(orders, distributions),
+        accountWatermarks: Object.keys(accountWatermarks).length > 0 ? accountWatermarks : undefined,
         orders,
         distributions,
       };
@@ -154,6 +163,9 @@ export class BetasharesStore {
       version: 1,
       lastSyncedAt: data.lastSyncedAt,
       lastEmailDate: computeLastEmailDate(data.orders, data.distributions),
+      ...(data.accountWatermarks && Object.keys(data.accountWatermarks).length > 0
+        ? { accountWatermarks: data.accountWatermarks }
+        : {}),
       orders: [...data.orders].sort(
         (a, b) => b.filledDate.localeCompare(a.filledDate) || a.id.localeCompare(b.id),
       ),
@@ -172,9 +184,27 @@ export class BetasharesStore {
     orders: BetasharesOrderEvent[];
     distributions: BetasharesDistributionEvent[];
     replaceAll?: boolean;
+    replaceAccountKeys?: string[];
+    accountWatermarks?: Record<string, string>;
+    respectWatermarks?: boolean;
     unparsedCount?: number;
   }): Promise<ImportBetasharesEventsResult> {
     const current = params.replaceAll ? emptyBetasharesStore() : await this.load();
+    const watermarks: Record<string, string> = { ...(current.accountWatermarks ?? {}) };
+
+    if (params.replaceAccountKeys && params.replaceAccountKeys.length > 0) {
+      const replaceSet = new Set(params.replaceAccountKeys);
+      current.orders = current.orders.filter((o) => !replaceSet.has(o.accountKey));
+      current.distributions = current.distributions.filter((d) => !replaceSet.has(d.accountKey));
+    }
+
+    if (params.accountWatermarks) {
+      for (const [key, date] of Object.entries(params.accountWatermarks)) {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+          watermarks[key] = date;
+        }
+      }
+    }
 
     const orderIds = new Set<string>(current.orders.map((o) => o.id));
     const orderMsgIds = new Set<string>(
@@ -192,6 +222,13 @@ export class BetasharesStore {
         ...order,
         ticker: order.ticker.trim().toUpperCase(),
       };
+      if (params.respectWatermarks) {
+        const wm = watermarks[normalizedOrder.accountKey];
+        if (wm && normalizedOrder.filledDate <= wm) {
+          skippedDuplicates += 1;
+          continue;
+        }
+      }
       if (
         orderIds.has(normalizedOrder.id) ||
         (normalizedOrder.messageId && orderMsgIds.has(normalizedOrder.messageId))
@@ -210,6 +247,13 @@ export class BetasharesStore {
         ...dist,
         ticker: dist.ticker.trim().toUpperCase(),
       };
+      if (params.respectWatermarks) {
+        const wm = watermarks[normalizedDist.accountKey];
+        if (wm && normalizedDist.paidDate <= wm) {
+          skippedDuplicates += 1;
+          continue;
+        }
+      }
       const semKey = distributionSemanticKey(normalizedDist);
       if (distIds.has(normalizedDist.id) || distSemanticKeys.has(semKey)) {
         skippedDuplicates += 1;
@@ -224,6 +268,7 @@ export class BetasharesStore {
     const lastSyncedAt = new Date().toISOString();
     const saved = await this.save({
       ...current,
+      accountWatermarks: Object.keys(watermarks).length > 0 ? watermarks : undefined,
       lastSyncedAt,
     });
 

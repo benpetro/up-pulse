@@ -39,9 +39,10 @@ An Antigravity MCP App plugin for **Up Bank** that connects directly to your liv
   npm run sync:betashares           # Incremental sync (after lastEmailDate - 2 days)
   npm run sync:betashares -- --full # Full historical backfill
   npm run sync:betashares -- --dry-run
+  npm run import:betashares-csv -- --file /path/to/export.csv --account-name "My Trust" --account-type trust
   ```
 
-  Supported flags: `--full`, `--replace`, `--since YYYY-MM-DD`, `--account <email>`, `--data-dir <path>`, `--dry-run`. Pair with Antigravity `/schedule` or `/automation` for hands-free recurring syncs.
+  Supported sync flags: `--full`, `--replace`, `--since YYYY-MM-DD`, `--account <email>`, `--data-dir <path>`, `--dry-run`. Pair with Antigravity `/schedule` or `/automation` for hands-free recurring syncs. Official CSV imports replace that account cleanly (including securities transfers) and set a watermark so subsequent Gmail syncs never re-add pre-CSV emails.
 
 ## Development & Testing
 

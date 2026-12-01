@@ -267,6 +267,7 @@ async function main(): Promise<void> {
     orders,
     distributions,
     replaceAll: args.replace,
+    respectWatermarks: true,
   });
 
   console.log(

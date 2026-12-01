@@ -9,7 +9,8 @@
     "build": "npm run build:ui && npm run build:server",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test test/*.test.ts",
-    "sync:betashares": "node --import tsx scripts/sync-betashares.ts"
+    "sync:betashares": "node --import tsx scripts/sync-betashares.ts",
+    "import:betashares-csv": "node --import tsx scripts/import-betashares-csv.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "^1.7.5",

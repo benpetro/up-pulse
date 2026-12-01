@@ -527,7 +527,7 @@ export function createUpDashboardServer(options?: {
 
   const ACCOUNT_TYPE_SCHEMA = z.enum(['trust', 'kids', 'personal']);
   const ORDER_SIDE_SCHEMA = z.enum(['buy', 'sell']);
-  const ORDER_KIND_SCHEMA = z.enum(['recurring', 'drp', 'market', 'limit']);
+  const ORDER_KIND_SCHEMA = z.enum(['recurring', 'drp', 'market', 'limit', 'transfer']);
 
   registerAppTool(
     server,

@@ -301,7 +301,7 @@ export interface InvestmentContributionItem {
 
 export type BetasharesAccountType = 'trust' | 'kids' | 'personal';
 export type BetasharesOrderSide = 'buy' | 'sell';
-export type BetasharesOrderKind = 'recurring' | 'drp' | 'market' | 'limit';
+export type BetasharesOrderKind = 'recurring' | 'drp' | 'market' | 'limit' | 'transfer';
 export type BetasharesPriceSource = 'yahoo_asx' | 'last_order';
 
 export interface RawBetasharesEmailInput {
@@ -347,6 +347,7 @@ export interface BetasharesStoreData {
   version: 1;
   lastSyncedAt: string | null;
   lastEmailDate: string | null;
+  accountWatermarks?: Record<string, string>;
   orders: BetasharesOrderEvent[];
   distributions: BetasharesDistributionEvent[];
 }
