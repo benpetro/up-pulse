@@ -22,7 +22,11 @@ const TRUST_BUY_EMAIL_1 = {
   date: 'Tue, 14 Apr 2026 02:15:00 +0000',
   bodyText: [
     'This email is for the trust account for',
-    'The Trustee for ACME FAMILY TRUST.',
+    'The Trustee for ACME FAMILY TRUST',
+    '',
+    'Icon',
+    '',
+    'Betashares ( https://l.notification.betashares.com.au/ls/click?upn=example )',
     '',
     'Hi Jordan,',
     'Your recurring buy order for A200 was filled at Tuesday, 14 April 2026.',

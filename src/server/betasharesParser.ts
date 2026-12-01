@@ -127,11 +127,16 @@ export function parseBetasharesAccountHeader(bodyText: string): {
   accountName: string;
   accountType: BetasharesAccountType;
 } {
-  const collapsed = collapseWhitespace(normalizeText(bodyText));
+  const normalized = normalizeText(bodyText);
+  // Capture only the leading header paragraph before blank lines / Icon / Betashares links
+  const headerMatch = normalized.match(
+    /this email is for the (?:trust|kids) account[\s\S]*?(?=\n\s*\n|\bicon\b|\bbetashares\b|\(|$)/i,
+  );
+  const collapsed = collapseWhitespace(headerMatch ? headerMatch[0] : normalized);
 
   // Trust account: "This email is for the trust account for The Trustee for <NAME>"
   const trustMatch = collapsed.match(
-    /this email is for the trust account for(?:\s+the trustee for)?\s+(.+?)(?:\.|(?:\s+(?:hi|hello|dear|your|summary|order|we)\b)|$)/i,
+    /this email is for the trust account for(?:\s+the trustee for)?\s+(.+?)(?:\.|(?:\s+(?:icon|betashares|hi|hello|dear|your|summary|order|we)\b)|$)/i,
   );
   if (trustMatch && trustMatch[1]?.trim()) {
     const cleanName = toTitleCase(trustMatch[1].replace(/[.,;:]+$/, '').trim());
@@ -144,7 +149,7 @@ export function parseBetasharesAccountHeader(bodyText: string): {
 
   // Kids account: "This email is for the kids account held on behalf of <NAME>"
   const kidsMatch = collapsed.match(
-    /this email is for the kids account held on behalf of\s+(.+?)(?:\.|(?:\s+(?:hi|hello|dear|your|summary|order|we)\b)|$)/i,
+    /this email is for the kids account held on behalf of\s+(.+?)(?:\.|(?:\s+(?:icon|betashares|hi|hello|dear|your|summary|order|we)\b)|$)/i,
   );
   if (kidsMatch && kidsMatch[1]?.trim()) {
     const baseName = toTitleCase(kidsMatch[1].replace(/[.,;:]+$/, '').trim()).replace(/\s*\(kids\)$/i, '');
