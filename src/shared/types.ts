@@ -10,7 +10,11 @@ export type AccountScope = 'all' | 'joint' | 'personal' | (string & {});
 
 export type DateRangePreset = '30d' | '3m' | '6m' | '12m';
 
-export type DashboardTab = 'overview' | 'bills' | 'leaks' | 'investments';
+export type DashboardTab = 'overview' | 'bills' | 'leaks' | 'investments' | 'savings';
+
+export type InflowKind = 'wages' | 'interest' | 'other';
+
+export type WageCadence = 'weekly' | 'fortnightly' | 'monthly' | 'irregular';
 
 export type BillCadence = 'weekly' | 'fortnightly' | 'monthly' | 'quarterly' | 'annual';
 
@@ -484,6 +488,100 @@ export interface DashboardSnapshotMeta {
   currency: string;
 }
 
+export interface IncomeWageSource {
+  merchantKey: string;
+  displayName: string;
+  totalCents: number;
+  count: number;
+  avgCents: number;
+  cadence: WageCadence;
+  lastDate: string;
+}
+
+export interface IncomeInterestBySaver {
+  accountId: string;
+  accountName: string;
+  ownershipType: 'INDIVIDUAL' | 'JOINT' | string;
+  totalCents: number;
+  count: number;
+}
+
+export interface IncomeInterestTimeseriesBucket {
+  key: string; // YYYY-MM
+  label: string;
+  periodStart: string;
+  periodEnd: string;
+  interestCents: number;
+  transactionCount: number;
+}
+
+export interface IncomeOtherSource {
+  merchantKey: string;
+  displayName: string;
+  totalCents: number;
+  count: number;
+  transactionType: string | null;
+  lastDate: string;
+}
+
+export interface IncomeSummary {
+  totalIncomingCents: number;
+  wagesCents: number;
+  wagesSharePct: number;
+  wagesCount: number;
+  avgWageCents: number;
+  wageSources: IncomeWageSource[];
+  interestCents: number;
+  interestSharePct: number;
+  interestCount: number;
+  monthlyInterestAvgCents: number;
+  annualisedInterestCents: number;
+  interestSaversCount: number;
+  interestBySaver: IncomeInterestBySaver[];
+  interestTimeseries: IncomeInterestTimeseriesBucket[];
+  otherIncomingCents: number;
+  otherSharePct: number;
+  otherCount: number;
+  otherSources: IncomeOtherSource[];
+}
+
+export interface HomeLoanAccountSummary {
+  id: string;
+  displayName: string;
+  ownershipType: 'INDIVIDUAL' | 'JOINT' | string;
+  balanceCents: number;
+  debtCents: number;
+  recentActivityCount: number;
+  recentNetFlowCents: number;
+}
+
+export interface EnrichedSaverSummary extends SaverSummary {
+  interestEarnedCents: number;
+  recentInflowCents: number;
+  recentOutflowCents: number;
+  transactionCount: number;
+}
+
+export interface SavingsSection {
+  totalSaversCents: number;
+  personalSaversCents: number;
+  jointSaversCents: number;
+  fundedSaverCount: number;
+  totalSaverCount: number;
+  billBuffersTotalCents: number;
+  transactionalTotalCents: number;
+  homeLoanTotalCents: number;
+  homeLoanDebtCents: number;
+  netCashPositionCents: number;
+  offsetCoveragePct: number | null;
+  offsetSurplusCents: number;
+  interestEarnedInRangeCents: number;
+  monthlyInterestAvgCents: number;
+  annualisedInterestCents: number;
+  homeLoans: HomeLoanAccountSummary[];
+  savers: EnrichedSaverSummary[];
+}
+
 export interface DashboardSnapshot {
   meta: DashboardSnapshotMeta;
   accounts: AccountSummary[];
@@ -495,6 +593,8 @@ export interface DashboardSnapshot {
   bills: BillsAnalytics;
   leaks: LeaksAnalytics;
   investments: InvestmentsSection;
+  income: IncomeSummary;
+  savings: SavingsSection;
   triageState: TriageState;
 }
 
@@ -548,6 +648,7 @@ export interface TransactionRecord {
 
 export interface TransactionsDrilldownInput {
   accountScope?: AccountScope;
+  accountId?: string;
   range?: DateRangePreset;
   categoryId?: string;
   parentCategoryId?: string;
@@ -555,6 +656,8 @@ export interface TransactionsDrilldownInput {
   month?: string; // YYYY-MM or YYYY-MM-DD prefix
   search?: string;
   onlySpending?: boolean;
+  onlyInflows?: boolean;
+  inflowKind?: InflowKind;
   excludeInvestments?: boolean;
   onlyInvestments?: boolean;
   limit?: number;

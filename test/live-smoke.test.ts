@@ -75,6 +75,14 @@ describe('Up Pulse Live Integration & MCP Protocol Smoke Test', { skip: process.
       assert.ok(snap.timeseries.length === 30, '30 daily buckets for 30d range');
       assert.ok(snap.kpis.totalSpendCents > 0, 'real spend > 0');
       assert.ok(snap.investments, 'investments section present');
+      assert.ok(snap.income, 'income summary present');
+      assert.equal(
+        snap.income.wagesCents + snap.income.interestCents + snap.income.otherIncomingCents,
+        snap.income.totalIncomingCents,
+        'income breakdown sums exactly to totalIncomingCents',
+      );
+      assert.ok(snap.savings, 'savings section present');
+      assert.ok(snap.savings.savers.length > 0, 'all Savers populated');
 
       // Verify 12m delta is sane (never +14116% partial-history artifact)
       const snap12mRes = await client.callTool({

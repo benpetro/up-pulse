@@ -204,7 +204,7 @@ export function useUpPulseApp() {
       const requestedTab = a.initialTab ?? a.tab;
       if (
         typeof requestedTab === 'string' &&
-        ['overview', 'bills', 'leaks', 'investments'].includes(requestedTab)
+        ['overview', 'bills', 'leaks', 'investments', 'savings'].includes(requestedTab)
       ) {
         setTab(requestedTab as DashboardTab);
       }
@@ -390,7 +390,10 @@ export function useUpPulseApp() {
       const resolvedExclude =
         input.excludeInvestments !== undefined
           ? input.excludeInvestments
-          : input.onlyInvestments || input.categoryId === 'investments'
+          : input.onlyInvestments ||
+              input.onlyInflows ||
+              Boolean(input.accountId) ||
+              input.categoryId === 'investments'
             ? false
             : excludeInvestmentsRef.current;
 

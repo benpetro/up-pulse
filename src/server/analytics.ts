@@ -8,6 +8,14 @@ import type {
   CategoryBreakdownItem,
   DashboardSnapshot,
   DateRangePreset,
+  EnrichedSaverSummary,
+  HomeLoanAccountSummary,
+  IncomeInterestBySaver,
+  IncomeInterestTimeseriesBucket,
+  IncomeOtherSource,
+  IncomeSummary,
+  IncomeWageSource,
+  InflowKind,
   InvestmentContributionItem,
   InvestmentPlatformBreakdown,
   InvestmentsSection,
@@ -19,6 +27,7 @@ import type {
   OverviewKpis,
   RecurringBillItem,
   SaverSummary,
+  SavingsSection,
   SubCategoryBreakdownItem,
   TimeseriesBucket,
   TransactionRecord,
@@ -26,6 +35,7 @@ import type {
   TransactionsDrilldownResult,
   TriageState,
   TriageStatus,
+  WageCadence,
 } from '../shared/types.js';
 import type {
   RawUpAccount,
@@ -57,6 +67,125 @@ const INVESTMENT_SAVER_REGEX = /invest/i;
 
 export function isInvestmentTransaction(tx: TransactionRecord): boolean {
   return tx.categoryId === 'investments';
+}
+
+const PAYROLL_KEYWORD_REGEX =
+  /\b(salary|wages?|payroll|pay\s*run|employment\s+hero|xero\s+pay|keypay|deputy)\b/i;
+
+const NON_WAGE_INFLOW_REGEX =
+  /refund|cashback|interest|dividend|distribution|vanguard|betashares|commsec|sharesight|\bato\b|australian taxation|medicare|centrelink|services australia|superannuation|^\$/i;
+
+const PAYROLL_ELIGIBLE_TYPES = new Set([
+  'Direct Credit',
+  'Salary',
+  'Osko Payment Received',
+  'Payment Received',
+]);
+
+export function isInterestTransaction(tx: TransactionRecord): boolean {
+  return tx.transactionType === 'Interest' || /^interest$/i.test((tx.description || '').trim());
+}
+
+function isExcludedFromWages(tx: TransactionRecord): boolean {
+  if (isInterestTransaction(tx) || isInvestmentTransaction(tx)) return true;
+  if (tx.transactionType === 'Refund') return true;
+  const combined = `${tx.description || ''} ${tx.rawText || ''} ${tx.message || ''}`;
+  return NON_WAGE_INFLOW_REGEX.test(combined);
+}
+
+function matchesPayrollKeywords(tx: TransactionRecord): boolean {
+  const combined = `${tx.description || ''} ${tx.rawText || ''} ${tx.message || ''}`;
+  return PAYROLL_KEYWORD_REGEX.test(combined);
+}
+
+function inferWageCadence(dates: string[]): WageCadence {
+  if (dates.length < 2) return 'irregular';
+  const uniqueDates = Array.from(new Set(dates)).sort();
+  if (uniqueDates.length < 2) return 'irregular';
+  const gaps: number[] = [];
+  for (let i = 1; i < uniqueDates.length; i += 1) {
+    const gap = diffDaysYmd(uniqueDates[i - 1], uniqueDates[i]);
+    if (gap > 0) gaps.push(gap);
+  }
+  if (gaps.length === 0) return 'irregular';
+  const medGap = median(gaps);
+  if (medGap >= 5 && medGap <= 9.5) return 'weekly';
+  if (medGap >= 11 && medGap <= 18) return 'fortnightly';
+  if (medGap >= 24 && medGap <= 36) return 'monthly';
+  return 'irregular';
+}
+
+function detectPayrollPayers(allScopedExternal: TransactionRecord[]): Map<string, WageCadence> {
+  const inflows = allScopedExternal.filter((t) => t.amountCents > 0 && !isExcludedFromWages(t));
+  if (inflows.length === 0) return new Map();
+
+  const datesAll = allScopedExternal.map((t) => t.date).sort();
+  const historySpanDays =
+    datesAll.length >= 2 ? diffDaysYmd(datesAll[0], datesAll[datesAll.length - 1]) : 0;
+  const minRecurringCount = historySpanDays < 45 ? 2 : 3;
+
+  const byMerchant = new Map<string, TransactionRecord[]>();
+  for (const tx of inflows) {
+    const arr = byMerchant.get(tx.merchantKey);
+    if (arr) arr.push(tx);
+    else byMerchant.set(tx.merchantKey, [tx]);
+  }
+
+  const payers = new Map<string, WageCadence>();
+
+  for (const [merchantKey, txs] of byMerchant.entries()) {
+    const keywordHit = txs.some(matchesPayrollKeywords);
+    if (keywordHit) {
+      payers.set(merchantKey, inferWageCadence(txs.map((t) => t.date)));
+      continue;
+    }
+
+    // Generic cadence-based payroll detection on Direct Credit / Salary inflows
+    const directCredits = txs.filter(
+      (t) => t.transactionType === 'Direct Credit' || t.transactionType === 'Salary',
+    );
+    if (directCredits.length < minRecurringCount) continue;
+
+    // Collapse same-day entries by date
+    const byDate = new Map<string, number>();
+    for (const tx of directCredits) {
+      byDate.set(tx.date, (byDate.get(tx.date) ?? 0) + tx.amountCents);
+    }
+    const sortedDates = Array.from(byDate.keys()).sort();
+    if (sortedDates.length < minRecurringCount) continue;
+
+    const gaps: number[] = [];
+    for (let i = 1; i < sortedDates.length; i += 1) {
+      const gap = diffDaysYmd(sortedDates[i - 1], sortedDates[i]);
+      if (gap > 0) gaps.push(gap);
+    }
+    if (gaps.length === 0) continue;
+
+    const medGap = median(gaps);
+    const medAmount = median(Array.from(byDate.values()));
+    if (medGap >= 5 && medGap <= 35 && medAmount >= 15000) {
+      payers.set(merchantKey, inferWageCadence(sortedDates));
+    }
+  }
+
+  return payers;
+}
+
+export function classifyInflowKind(
+  tx: TransactionRecord,
+  payrollPayers: Map<string, WageCadence>,
+): InflowKind {
+  if (isInterestTransaction(tx)) return 'interest';
+  if (!isExcludedFromWages(tx)) {
+    if (matchesPayrollKeywords(tx)) return 'wages';
+    if (
+      payrollPayers.has(tx.merchantKey) &&
+      (!tx.transactionType || PAYROLL_ELIGIBLE_TYPES.has(tx.transactionType))
+    ) {
+      return 'wages';
+    }
+  }
+  return 'other';
 }
 
 const INTERNAL_TRANSFER_TYPES = new Set([
@@ -1632,6 +1761,358 @@ function buildInvestmentsSection(params: {
   };
 }
 
+function buildIncomeSummary(params: {
+  inRangeInflow: TransactionRecord[];
+  payrollPayers: Map<string, WageCadence>;
+  rangeStart: string;
+  rangeEnd: string;
+  daysInRange: number;
+}): IncomeSummary {
+  const { inRangeInflow, payrollPayers, rangeStart, rangeEnd, daysInRange } = params;
+  const monthsFactor = Math.max(daysInRange / 30.44, 1);
+
+  const wageTxs: TransactionRecord[] = [];
+  const interestTxs: TransactionRecord[] = [];
+  const otherTxs: TransactionRecord[] = [];
+
+  for (const tx of inRangeInflow) {
+    const kind = classifyInflowKind(tx, payrollPayers);
+    if (kind === 'wages') wageTxs.push(tx);
+    else if (kind === 'interest') interestTxs.push(tx);
+    else otherTxs.push(tx);
+  }
+
+  const wagesCents = wageTxs.reduce((s, t) => s + t.amountCents, 0);
+  const interestCents = interestTxs.reduce((s, t) => s + t.amountCents, 0);
+  const otherIncomingCents = otherTxs.reduce((s, t) => s + t.amountCents, 0);
+  const totalIncomingCents = wagesCents + interestCents + otherIncomingCents;
+
+  const pctOfTotal = (part: number): number =>
+    totalIncomingCents > 0 ? roundPct((part / totalIncomingCents) * 100) : 0;
+
+  // Wage sources grouped by merchantKey
+  const wageByMerchant = new Map<string, TransactionRecord[]>();
+  for (const tx of wageTxs) {
+    const arr = wageByMerchant.get(tx.merchantKey);
+    if (arr) arr.push(tx);
+    else wageByMerchant.set(tx.merchantKey, [tx]);
+  }
+  const wageSources: IncomeWageSource[] = Array.from(wageByMerchant.entries())
+    .map(([merchantKey, txs]) => {
+      const totalCents = txs.reduce((s, t) => s + t.amountCents, 0);
+      const lastDate = txs.reduce((a, b) => (a.date > b.date ? a : b)).date;
+      return {
+        merchantKey,
+        displayName: pickCanonicalDisplayName(txs),
+        totalCents,
+        count: txs.length,
+        avgCents: Math.round(totalCents / txs.length),
+        cadence: payrollPayers.get(merchantKey) ?? inferWageCadence(txs.map((t) => t.date)),
+        lastDate,
+      };
+    })
+    .sort((a, b) => b.totalCents - a.totalCents);
+
+  // Interest by Saver
+  const interestByAcc = new Map<string, IncomeInterestBySaver>();
+  for (const tx of interestTxs) {
+    const existing = interestByAcc.get(tx.accountId);
+    if (existing) {
+      existing.totalCents += tx.amountCents;
+      existing.count += 1;
+    } else {
+      interestByAcc.set(tx.accountId, {
+        accountId: tx.accountId,
+        accountName: tx.accountName,
+        ownershipType: tx.ownershipType,
+        totalCents: tx.amountCents,
+        count: 1,
+      });
+    }
+  }
+  const interestBySaver = Array.from(interestByAcc.values()).sort(
+    (a, b) => b.totalCents - a.totalCents || a.accountName.localeCompare(b.accountName),
+  );
+
+  // Interest monthly timeseries spanning rangeStart..rangeEnd
+  const interestMonthMap = new Map<string, IncomeInterestTimeseriesBucket>();
+  const startYm = rangeStart.slice(0, 7);
+  const endYm = rangeEnd.slice(0, 7);
+  let [y, m] = startYm.split('-').map(Number);
+  while (true) {
+    const ym = `${y}-${String(m).padStart(2, '0')}`;
+    const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    interestMonthMap.set(ym, {
+      key: ym,
+      label: formatMonthLabel(ym),
+      periodStart: `${ym}-01`,
+      periodEnd: `${ym}-${String(lastDay).padStart(2, '0')}`,
+      interestCents: 0,
+      transactionCount: 0,
+    });
+    if (ym >= endYm) break;
+    m += 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+  }
+  for (const tx of interestTxs) {
+    const ym = tx.date.slice(0, 7);
+    const bucket = interestMonthMap.get(ym);
+    if (bucket) {
+      bucket.interestCents += tx.amountCents;
+      bucket.transactionCount += 1;
+    }
+  }
+  const interestTimeseries = Array.from(interestMonthMap.values());
+
+  const monthlyInterestAvgCents = Math.round(interestCents / monthsFactor);
+  const annualisedInterestCents = monthlyInterestAvgCents * 12;
+
+  // Other incoming sources grouped by merchantKey
+  const otherByMerchant = new Map<string, TransactionRecord[]>();
+  for (const tx of otherTxs) {
+    const arr = otherByMerchant.get(tx.merchantKey);
+    if (arr) arr.push(tx);
+    else otherByMerchant.set(tx.merchantKey, [tx]);
+  }
+  const otherSources: IncomeOtherSource[] = Array.from(otherByMerchant.entries())
+    .map(([merchantKey, txs]) => {
+      const totalCents = txs.reduce((s, t) => s + t.amountCents, 0);
+      const latest = txs.reduce((a, b) => (a.date > b.date ? a : b));
+      return {
+        merchantKey,
+        displayName: pickCanonicalDisplayName(txs),
+        totalCents,
+        count: txs.length,
+        transactionType: latest.transactionType,
+        lastDate: latest.date,
+      };
+    })
+    .sort((a, b) => b.totalCents - a.totalCents)
+    .slice(0, 15);
+
+  return {
+    totalIncomingCents,
+    wagesCents,
+    wagesSharePct: pctOfTotal(wagesCents),
+    wagesCount: wageTxs.length,
+    avgWageCents: wageTxs.length > 0 ? Math.round(wagesCents / wageTxs.length) : 0,
+    wageSources,
+    interestCents,
+    interestSharePct: pctOfTotal(interestCents),
+    interestCount: interestTxs.length,
+    monthlyInterestAvgCents,
+    annualisedInterestCents,
+    interestSaversCount: interestBySaver.length,
+    interestBySaver,
+    interestTimeseries,
+    otherIncomingCents,
+    otherSharePct: pctOfTotal(otherIncomingCents),
+    otherCount: otherTxs.length,
+    otherSources,
+  };
+}
+
+function buildSavingsSection(params: {
+  accounts: RawUpAccount[];
+  savers: RawUpSaver[];
+  allNormalized: TransactionRecord[];
+  accountScope: AccountScope;
+  rangeStart: string;
+  rangeEnd: string;
+  transactionalTotalCents: number;
+  income: IncomeSummary;
+}): SavingsSection {
+  const {
+    accounts,
+    savers,
+    allNormalized,
+    accountScope,
+    rangeStart,
+    rangeEnd,
+    transactionalTotalCents,
+    income,
+  } = params;
+
+  const matchesScope = (accId: string, ownershipType: string): boolean => {
+    if (!accountScope || accountScope === 'all') return true;
+    if (accountScope === 'personal') return ownershipType === 'INDIVIDUAL';
+    if (accountScope === 'joint') return ownershipType === 'JOINT';
+    return accId === accountScope;
+  };
+
+  // Pre-aggregate in-range activity per accountId (including internal transfers & interest for account views)
+  const activityByAcc = new Map<
+    string,
+    {
+      interestEarnedCents: number;
+      recentInflowCents: number;
+      recentOutflowCents: number;
+      transactionCount: number;
+    }
+  >();
+  for (const tx of allNormalized) {
+    if (tx.date < rangeStart || tx.date > rangeEnd) continue;
+    let act = activityByAcc.get(tx.accountId);
+    if (!act) {
+      act = {
+        interestEarnedCents: 0,
+        recentInflowCents: 0,
+        recentOutflowCents: 0,
+        transactionCount: 0,
+      };
+      activityByAcc.set(tx.accountId, act);
+    }
+    act.transactionCount += 1;
+    if (tx.amountCents > 0) {
+      act.recentInflowCents += tx.amountCents;
+      if (isInterestTransaction(tx)) {
+        act.interestEarnedCents += tx.amountCents;
+      }
+    } else if (tx.amountCents < 0) {
+      act.recentOutflowCents += tx.absAmountCents;
+    }
+  }
+
+  const accountById = new Map<string, RawUpAccount>();
+  for (const acc of accounts) {
+    accountById.set(acc.id, acc);
+  }
+
+  // Build ALL Savers matching accountScope, merging list_savers metadata with list_accounts display names
+  const seenSaverAccountIds = new Set<string>();
+  const enrichedSavers: EnrichedSaverSummary[] = [];
+
+  for (const s of savers) {
+    const accountId = s.relationships?.account?.data?.id ?? '';
+    const linkedAcc = accountId ? accountById.get(accountId) : undefined;
+    const ownershipType = linkedAcc?.attributes.ownershipType ?? s.attributes.ownershipType;
+    if (!matchesScope(accountId, ownershipType)) continue;
+    if (accountId) seenSaverAccountIds.add(accountId);
+
+    const displayName =
+      linkedAcc?.attributes.displayName || s.attributes.saverInfo?.name || 'Saver';
+    const balanceCents =
+      linkedAcc?.attributes.balance.valueInBaseUnits ?? s.attributes.balance.valueInBaseUnits;
+    const goalAmountCents = s.attributes.saverInfo?.goalAmount?.valueInBaseUnits ?? null;
+    const progressPct =
+      goalAmountCents && goalAmountCents > 0
+        ? Math.min(100, roundPct((balanceCents / goalAmountCents) * 100))
+        : null;
+    const isBillBuffer =
+      Boolean(s.attributes.essentialsInfo) || BILL_SAVER_REGEX.test(displayName);
+    const act = accountId ? activityByAcc.get(accountId) : undefined;
+
+    enrichedSavers.push({
+      id: s.id,
+      accountId,
+      name: displayName,
+      ownershipType,
+      balanceCents,
+      goalAmountCents,
+      progressPct,
+      locked: Boolean(s.attributes.saverInfo?.locked),
+      isBillBuffer,
+      interestEarnedCents: act?.interestEarnedCents ?? 0,
+      recentInflowCents: act?.recentInflowCents ?? 0,
+      recentOutflowCents: act?.recentOutflowCents ?? 0,
+      transactionCount: act?.transactionCount ?? 0,
+    });
+  }
+
+  // Fallback for any SAVER account in list_accounts absent from list_savers
+  for (const acc of accounts) {
+    if (acc.attributes.accountType !== 'SAVER') continue;
+    if (seenSaverAccountIds.has(acc.id)) continue;
+    if (!matchesScope(acc.id, acc.attributes.ownershipType)) continue;
+
+    const act = activityByAcc.get(acc.id);
+    enrichedSavers.push({
+      id: acc.relationships?.saver?.data?.id ?? acc.id,
+      accountId: acc.id,
+      name: acc.attributes.displayName || 'Saver',
+      ownershipType: acc.attributes.ownershipType,
+      balanceCents: acc.attributes.balance.valueInBaseUnits,
+      goalAmountCents: null,
+      progressPct: null,
+      locked: false,
+      isBillBuffer: BILL_SAVER_REGEX.test(acc.attributes.displayName || ''),
+      interestEarnedCents: act?.interestEarnedCents ?? 0,
+      recentInflowCents: act?.recentInflowCents ?? 0,
+      recentOutflowCents: act?.recentOutflowCents ?? 0,
+      transactionCount: act?.transactionCount ?? 0,
+    });
+  }
+
+  enrichedSavers.sort((a, b) => b.balanceCents - a.balanceCents || a.name.localeCompare(b.name));
+
+  // Build ALL HOME_LOAN accounts matching accountScope
+  const homeLoans: HomeLoanAccountSummary[] = accounts
+    .filter(
+      (a) =>
+        a.attributes.accountType === 'HOME_LOAN' &&
+        matchesScope(a.id, a.attributes.ownershipType),
+    )
+    .map((a) => {
+      const balanceCents = a.attributes.balance.valueInBaseUnits;
+      const debtCents = balanceCents < 0 ? Math.abs(balanceCents) : 0;
+      const act = activityByAcc.get(a.id);
+      return {
+        id: a.id,
+        displayName: a.attributes.displayName || 'Home Loan',
+        ownershipType: a.attributes.ownershipType,
+        balanceCents,
+        debtCents,
+        recentActivityCount: act?.transactionCount ?? 0,
+        recentNetFlowCents: (act?.recentInflowCents ?? 0) - (act?.recentOutflowCents ?? 0),
+      };
+    });
+
+  const totalSaversCents = enrichedSavers.reduce((s, sv) => s + sv.balanceCents, 0);
+  const personalSaversCents = enrichedSavers
+    .filter((sv) => sv.ownershipType === 'INDIVIDUAL')
+    .reduce((s, sv) => s + sv.balanceCents, 0);
+  const jointSaversCents = enrichedSavers
+    .filter((sv) => sv.ownershipType === 'JOINT')
+    .reduce((s, sv) => s + sv.balanceCents, 0);
+  const fundedSaverCount = enrichedSavers.filter((sv) => sv.balanceCents > 0).length;
+  const billBuffersTotalCents = enrichedSavers
+    .filter((sv) => sv.isBillBuffer)
+    .reduce((s, sv) => s + sv.balanceCents, 0);
+
+  const homeLoanTotalCents = homeLoans.reduce((s, hl) => s + hl.balanceCents, 0);
+  const homeLoanDebtCents = homeLoans.reduce((s, hl) => s + hl.debtCents, 0);
+  const netCashPositionCents = transactionalTotalCents + totalSaversCents + homeLoanTotalCents;
+  const offsetPoolCents = totalSaversCents + transactionalTotalCents;
+  const offsetCoveragePct =
+    homeLoanDebtCents > 0
+      ? Math.min(100, roundPct((offsetPoolCents / homeLoanDebtCents) * 100))
+      : null;
+  const offsetSurplusCents = offsetPoolCents - homeLoanDebtCents;
+
+  return {
+    totalSaversCents,
+    personalSaversCents,
+    jointSaversCents,
+    fundedSaverCount,
+    totalSaverCount: enrichedSavers.length,
+    billBuffersTotalCents,
+    transactionalTotalCents,
+    homeLoanTotalCents,
+    homeLoanDebtCents,
+    netCashPositionCents,
+    offsetCoveragePct,
+    offsetSurplusCents,
+    interestEarnedInRangeCents: income.interestCents,
+    monthlyInterestAvgCents: income.monthlyInterestAvgCents,
+    annualisedInterestCents: income.annualisedInterestCents,
+    homeLoans,
+    savers: enrichedSavers,
+  };
+}
+
 export function buildDashboardSnapshot(params: {
   dataset: UpRawDataset;
   cacheHit: boolean;
@@ -1775,6 +2256,26 @@ export function buildDashboardSnapshot(params: {
     betashares: params.betashares ?? null,
   });
 
+  const payrollPayers = detectPayrollPayers(scopedExternal);
+  const income = buildIncomeSummary({
+    inRangeInflow,
+    payrollPayers,
+    rangeStart,
+    rangeEnd,
+    daysInRange,
+  });
+
+  const savings = buildSavingsSection({
+    accounts: dataset.accounts,
+    savers: dataset.savers,
+    allNormalized,
+    accountScope,
+    rangeStart,
+    rangeEnd,
+    transactionalTotalCents: balances.transactionalTotalCents,
+    income,
+  });
+
   const timeseries = buildTimeseries(inRangeExternalForSpend, range, rangeStart, rangeEnd);
   const categories = buildCategoriesBreakdown(
     inRangeSpend,
@@ -1846,6 +2347,8 @@ export function buildDashboardSnapshot(params: {
     bills,
     leaks,
     investments,
+    income,
+    savings,
     triageState,
   };
 }
@@ -1864,7 +2367,22 @@ export function queryTransactionsDrilldown(params: {
   const rangeStart = addDaysYmd(todayYmd, -(daysInRange - 1));
 
   const allNormalized = normalizeTransactions(dataset);
-  let filtered = filterByAccountScope(allNormalized, accountScope).filter((t) => !t.isInternalTransfer);
+  const targetAccountId = input.accountId?.trim() || null;
+  const onlyInflows = input.onlyInflows === true || Boolean(input.inflowKind);
+
+  // When drilling into a specific Saver or Home Loan account without spending/inflow restriction,
+  // include both internal transfers and external activity so the user sees full account movements.
+  const includeInternalForAccount = Boolean(
+    targetAccountId && !input.onlySpending && !onlyInflows && !input.onlyInvestments,
+  );
+
+  const scopedAll = targetAccountId
+    ? allNormalized.filter((t) => t.accountId === targetAccountId)
+    : filterByAccountScope(allNormalized, accountScope);
+
+  let filtered = includeInternalForAccount
+    ? scopedAll
+    : scopedAll.filter((t) => !t.isInternalTransfer);
 
   // If a specific month/date prefix is requested, filter by that across full fetched history;
   // otherwise apply the selected range window.
@@ -1877,7 +2395,7 @@ export function queryTransactionsDrilldown(params: {
 
   const onlyInvestments = input.onlyInvestments === true;
   const excludeInvestments =
-    onlyInvestments || input.categoryId === 'investments'
+    onlyInvestments || includeInternalForAccount || input.categoryId === 'investments'
       ? false
       : (input.excludeInvestments ?? true);
 
@@ -1887,11 +2405,21 @@ export function queryTransactionsDrilldown(params: {
     filtered = filtered.filter((t) => !isInvestmentTransaction(t));
   }
 
-  const onlySpending =
-    input.onlySpending ??
-    (onlyInvestments ? false : Boolean(input.categoryId || input.parentCategoryId || input.merchantName));
-  if (onlySpending) {
-    filtered = filtered.filter((t) => t.amountCents < 0);
+  if (onlyInflows) {
+    filtered = filtered.filter((t) => t.amountCents > 0);
+    if (input.inflowKind) {
+      const payrollPayers = detectPayrollPayers(scopedAll.filter((t) => !t.isInternalTransfer));
+      filtered = filtered.filter((t) => classifyInflowKind(t, payrollPayers) === input.inflowKind);
+    }
+  } else {
+    const onlySpending =
+      input.onlySpending ??
+      (onlyInvestments || includeInternalForAccount
+        ? false
+        : Boolean(input.categoryId || input.parentCategoryId || input.merchantName));
+    if (onlySpending) {
+      filtered = filtered.filter((t) => t.amountCents < 0);
+    }
   }
 
   if (input.categoryId) {
@@ -1943,6 +2471,12 @@ export function queryTransactionsDrilldown(params: {
 
   const parts: string[] = [];
   if (onlyInvestments) parts.push('investments');
+  if (input.inflowKind) parts.push(`inflow: ${input.inflowKind}`);
+  else if (onlyInflows) parts.push('inflows');
+  if (targetAccountId) {
+    const accName = dataset.accounts.find((a) => a.id === targetAccountId)?.attributes.displayName;
+    parts.push(`account "${accName || targetAccountId}"`);
+  }
   if (input.merchantName) parts.push(`merchant "${input.merchantName}"`);
   if (input.categoryId) parts.push(`category "${input.categoryId}"`);
   if (input.parentCategoryId) parts.push(`group "${input.parentCategoryId}"`);

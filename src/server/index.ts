@@ -40,7 +40,8 @@ const RESOURCE_UI_META = {
 };
 
 const RANGE_SCHEMA = z.enum(['30d', '3m', '6m', '12m']);
-const TAB_SCHEMA = z.enum(['overview', 'bills', 'leaks', 'investments']);
+const TAB_SCHEMA = z.enum(['overview', 'bills', 'leaks', 'investments', 'savings']);
+const INFLOW_KIND_SCHEMA = z.enum(['wages', 'interest', 'other']);
 const CADENCE_SCHEMA = z.enum(['weekly', 'fortnightly', 'monthly', 'quarterly', 'annual']);
 const TRIAGE_STATUS_SCHEMA = z.enum(['default', 'essential', 'avoidable', 'cancelled', 'snoozed']);
 
@@ -51,7 +52,7 @@ function fmtAud(cents: number): string {
 }
 
 function formatSnapshotSummary(snapshot: DashboardSnapshot): string {
-  const { meta, kpis, balances, bills, leaks, categories, investments } = snapshot;
+  const { meta, kpis, balances, bills, leaks, categories, investments, income, savings } = snapshot;
   const scopeLabel =
     meta.accountScope === 'all'
       ? 'All Up Accounts'
@@ -70,7 +71,8 @@ function formatSnapshotSummary(snapshot: DashboardSnapshot): string {
   const lines: string[] = [
     `Up Pulse (${scopeLabel}, last ${meta.range}: ${meta.rangeStart} to ${meta.rangeEnd}${invNote})`,
     `- Spend: ${fmtAud(kpis.totalSpendCents)} across ${kpis.spendTransactionCount} txns (${fmtAud(kpis.avgDailyBurnCents)}/day${compSuffix})`,
-    `- Cashflow: Inflow ${fmtAud(kpis.totalInflowCents)} | Net ${fmtAud(kpis.netCashflowCents)} | Liquid Balances: ${fmtAud(balances.transactionalTotalCents)} transactional + ${fmtAud(balances.saverTotalCents)} savers`,
+    `- Incoming: ${fmtAud(income.totalIncomingCents)} (Wages ${fmtAud(income.wagesCents)} · Interest ${fmtAud(income.interestCents)} · Other ${fmtAud(income.otherIncomingCents)}) | Net ${fmtAud(kpis.netCashflowCents)}`,
+    `- Savings & Balances: ${fmtAud(balances.transactionalTotalCents)} transactional + ${fmtAud(savings.totalSaversCents)} across ${savings.totalSaverCount} savers${savings.homeLoans.length > 0 ? ` | Home Loan ${fmtAud(savings.homeLoanTotalCents)} (Net Cash ${fmtAud(savings.netCashPositionCents)})` : ''}`,
     `- Upcoming Bills (30d): ${fmtAud(bills.summary.due30dCents)} across ${bills.summary.activeCount} recurring bills (${fmtAud(bills.summary.monthlyCommittedCents)}/mo committed${bills.summary.priceCreepCount > 0 ? `, ${bills.summary.priceCreepCount} price creep alert(s)` : ''})`,
     `- Avoidable Spend Opportunity: ~${fmtAud(leaks.summary.avoidableMonthlyCents)}/mo (${fmtAud(leaks.summary.avoidableAnnualCents)}/yr, Leak Score ${leaks.summary.leakScore}/100, ${leaks.summary.totalCandidateCount} candidates)`,
   ];
@@ -197,7 +199,7 @@ export function createUpDashboardServer(options?: {
           .describe("Account scope: 'all' (default), 'joint', 'personal', or a specific Up account UUID."),
         range: RANGE_SCHEMA.optional().describe("Date window: '30d' (default), '3m', '6m', or '12m'."),
         initialTab: TAB_SCHEMA.optional().describe(
-          "Initial dashboard view: 'overview' (default), 'bills', 'leaks', or 'investments'.",
+          "Initial dashboard view: 'overview' (default), 'bills', 'leaks', 'investments', or 'savings'.",
         ),
         excludeInvestments: z
           .boolean()
@@ -343,6 +345,7 @@ export function createUpDashboardServer(options?: {
         'App-only tool returning real Up Bank transactions filtered by account scope, date range, category, parent category, merchant, month, investment filter, or search query.',
       inputSchema: {
         accountScope: z.string().optional(),
+        accountId: z.string().optional(),
         range: RANGE_SCHEMA.optional(),
         categoryId: z.string().optional(),
         parentCategoryId: z.string().optional(),
@@ -350,6 +353,8 @@ export function createUpDashboardServer(options?: {
         month: z.string().optional(),
         search: z.string().optional(),
         onlySpending: z.boolean().optional(),
+        onlyInflows: z.boolean().optional(),
+        inflowKind: INFLOW_KIND_SCHEMA.optional(),
         excludeInvestments: z.boolean().optional(),
         onlyInvestments: z.boolean().optional(),
         limit: z.number().int().min(1).max(500).optional(),

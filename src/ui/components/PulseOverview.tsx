@@ -22,6 +22,7 @@ import {
   formatPercent,
   formatShortDate,
 } from '../utils/format.js';
+import { IncomingCashflowPanel } from './IncomingCashflowPanel.js';
 
 interface PulseOverviewProps {
   snapshot: DashboardSnapshot;
@@ -279,6 +280,13 @@ export const PulseOverview: React.FC<PulseOverviewProps> = ({
           }
         />
       </div>
+
+      {/* Incoming Cashflow Breakdown (Wages + Interest + Other) */}
+      <IncomingCashflowPanel
+        snapshot={snapshot}
+        onNavigateTab={onNavigateTab}
+        onOpenDrilldown={onOpenDrilldown}
+      />
 
       {/* Secondary Insights Row: Weekday vs Weekend Rhythm + Top Merchants */}
       <div className="up-two-col">

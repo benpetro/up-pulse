@@ -660,4 +660,176 @@ describe('Up Pulse Analytics Engine', () => {
     assert.equal(snap.investments.recentContributions[0].id, 'saver-inv-broker');
     assert.equal(snap.investments.recentContributions[0].accountName, '📈 Investment');
   });
+
+  it('classifies Wages, Interest Accrued, and Other Incoming with exact additive math and builds full Savers + Home Loan offset analytics', () => {
+    const base = makeFixtureDataset();
+    // Add Savers (including an empty Saver and a Saver only present in accounts) + Home Loan
+    base.accounts.push(
+      {
+        id: 'acc-sav-bills',
+        type: 'accounts',
+        attributes: {
+          displayName: '🧾 Bills & Essentials',
+          accountType: 'SAVER',
+          ownershipType: 'JOINT',
+          balance: { currencyCode: 'AUD', value: '2500.00', valueInBaseUnits: 250000 },
+          createdAt: '2022-01-01T00:00:00+10:00',
+        },
+      },
+      {
+        id: 'acc-sav-emergency',
+        type: 'accounts',
+        attributes: {
+          displayName: '🛡️ Emergency Saver',
+          accountType: 'SAVER',
+          ownershipType: 'INDIVIDUAL',
+          balance: { currencyCode: 'AUD', value: '18000.00', valueInBaseUnits: 1800000 },
+          createdAt: '2022-01-01T00:00:00+10:00',
+        },
+      },
+      {
+        id: 'acc-sav-empty',
+        type: 'accounts',
+        attributes: {
+          displayName: '✈️ Holiday Fund',
+          accountType: 'SAVER',
+          ownershipType: 'JOINT',
+          balance: { currencyCode: 'AUD', value: '0.00', valueInBaseUnits: 0 },
+          createdAt: '2023-01-01T00:00:00+10:00',
+        },
+      },
+      {
+        id: 'acc-home-loan',
+        type: 'accounts',
+        attributes: {
+          displayName: '🏠 Home loan',
+          accountType: 'HOME_LOAN',
+          ownershipType: 'JOINT',
+          balance: { currencyCode: 'AUD', value: '-15000.00', valueInBaseUnits: -1500000 },
+          createdAt: '2022-01-01T00:00:00+10:00',
+        },
+      },
+    );
+    base.savers.push({
+      id: 'sav-emergency',
+      type: 'savers',
+      attributes: {
+        saverType: 'SAVER',
+        ownershipType: 'INDIVIDUAL',
+        balance: { currencyCode: 'AUD', value: '18000.00', valueInBaseUnits: 1800000 },
+        createdAt: '2022-01-01T00:00:00+10:00',
+        saverInfo: {
+          name: 'Emergency Saver',
+          goalAmount: { currencyCode: 'AUD', value: '20000.00', valueInBaseUnits: 2000000 },
+          locked: false,
+        },
+      },
+      relationships: { account: { data: { type: 'accounts', id: 'acc-sav-emergency' } } },
+    });
+
+    base.transactions.push(
+      // Recurring fortnightly Direct Credit employer WITHOUT payroll keywords (3x => generic payroll detector)
+      makeTx({ id: 'emp-1', date: '2026-10-15', description: 'Employer Co Pty Ltd', cents: 320000, transactionType: 'Direct Credit' }),
+      makeTx({ id: 'emp-2', date: '2026-10-29', description: 'Employer Co Pty Ltd', cents: 320000, transactionType: 'Direct Credit' }),
+      makeTx({ id: 'emp-3', date: '2026-11-12', description: 'Employer Co Pty Ltd', cents: 320000, transactionType: 'Direct Credit' }),
+      makeTx({ id: 'emp-4', date: '2026-11-26', description: 'Employer Co Pty Ltd', cents: 320000, transactionType: 'Direct Credit' }),
+      // Interest earned across 2 Savers in Nov + Oct
+      makeTx({ id: 'int-1', date: '2026-11-01', description: 'Interest', cents: 6250, accountId: 'acc-sav-emergency', transactionType: 'Interest' }),
+      makeTx({ id: 'int-2', date: '2026-11-01', description: 'Interest', cents: 890, accountId: 'acc-sav-bills', transactionType: 'Interest' }),
+      makeTx({ id: 'int-3', date: '2026-11-30', description: 'Interest', cents: 6410, accountId: 'acc-sav-emergency', transactionType: 'Interest' }),
+      // Other incoming: ATO tax refund + merchant refund + peer transfer
+      makeTx({ id: 'oth-1', date: '2026-11-18', description: 'ATO Tax Refund', cents: 45000, transactionType: 'Direct Credit' }),
+      makeTx({ id: 'oth-2', date: '2026-11-22', description: 'Example Store Refund', cents: 4900, transactionType: 'Refund' }),
+      // Home Loan repayment transfer (internal transfer, visible when drilling directly into acc-home-loan)
+      makeTx({
+        id: 'hl-repay-1',
+        date: '2026-11-15',
+        description: 'Transfer from 2Up Spending',
+        cents: 120000,
+        accountId: 'acc-home-loan',
+        transactionType: 'Transfer',
+        transferAccountId: 'acc-joint',
+      }),
+    );
+
+    const snap = buildDashboardSnapshot({
+      dataset: base,
+      cacheHit: false,
+      accountScope: 'all',
+      range: '30d',
+      excludeInvestments: true,
+      triageState: emptyTriageState(),
+      todayYmd: '2026-12-01',
+    });
+
+    // Exact additive invariant: wages + interest + other === totalIncoming === kpis.totalInflowCents
+    assert.equal(
+      snap.income.wagesCents + snap.income.interestCents + snap.income.otherIncomingCents,
+      snap.income.totalIncomingCents,
+    );
+    assert.equal(snap.income.totalIncomingCents, snap.kpis.totalInflowCents);
+
+    // Wages: Acme Corp Payroll ($6,500 from base fixture) + 2x Employer Co ($3,200 each in 30d window) = $12,900
+    assert.equal(snap.income.wagesCents, 650000 + 320000 + 320000);
+    assert.equal(snap.income.wagesCount, 3);
+    const empSource = snap.income.wageSources.find((s) => s.displayName === 'Employer Co Pty Ltd');
+    assert.ok(empSource, 'generic cadence-detected employer classified as wages');
+    assert.equal(empSource.cadence, 'fortnightly');
+
+    // Interest in 30d (rangeStart = 2026-11-02..2026-12-01): captures int-3 ($64.10)
+    assert.equal(snap.income.interestCents, 6410);
+    assert.equal(snap.income.interestCount, 1);
+    assert.equal(snap.income.interestSaversCount, 1);
+    assert.equal(snap.income.interestBySaver[0].accountName, '🛡️ Emergency Saver');
+    assert.ok(snap.income.interestTimeseries.length >= 1);
+
+    // Other incoming: ATO ($450) + Refund ($49) = $499
+    assert.equal(snap.income.otherIncomingCents, 45000 + 4900);
+    assert.equal(snap.income.otherCount, 2);
+
+    // Full Savers + Home Loan section
+    // All 3 Savers present (Bills & Essentials $2,500 + Emergency Saver $18,000 + Holiday Fund $0)
+    assert.equal(snap.savings.totalSaverCount, 3);
+    assert.equal(snap.savings.fundedSaverCount, 2);
+    assert.equal(snap.savings.totalSaversCents, 2050000);
+    assert.equal(snap.savings.personalSaversCents, 1800000);
+    assert.equal(snap.savings.jointSaversCents, 250000);
+    assert.equal(snap.savings.homeLoans.length, 1);
+    assert.equal(snap.savings.homeLoans[0].displayName, '🏠 Home loan');
+    assert.equal(snap.savings.homeLoans[0].balanceCents, -1500000);
+    assert.equal(snap.savings.homeLoans[0].debtCents, 1500000);
+    assert.equal(snap.savings.homeLoans[0].recentActivityCount, 1);
+    // Offset pool = $20,500 savers + $1,700 transactional = $22,200 vs $15,000 debt => 100% covered, +$7,200 surplus
+    assert.equal(snap.savings.offsetCoveragePct, 100);
+    assert.equal(snap.savings.offsetSurplusCents, 2050000 + 170000 - 1500000);
+    assert.equal(snap.savings.netCashPositionCents, 170000 + 2050000 - 1500000);
+    const emergencySaver = snap.savings.savers.find((s) => s.accountId === 'acc-sav-emergency')!;
+    assert.equal(emergencySaver.interestEarnedCents, 6410);
+    assert.equal(emergencySaver.progressPct, 90);
+
+    // Drilldowns: inflowKind & accountId
+    const wagesDrill = queryTransactionsDrilldown({
+      dataset: base,
+      input: { accountScope: 'all', range: '30d', onlyInflows: true, inflowKind: 'wages' },
+      todayYmd: '2026-12-01',
+    });
+    assert.equal(wagesDrill.totalInflowCents, snap.income.wagesCents);
+    assert.equal(wagesDrill.totalMatching, 3);
+
+    const interestDrill = queryTransactionsDrilldown({
+      dataset: base,
+      input: { accountScope: 'all', range: '30d', onlyInflows: true, inflowKind: 'interest' },
+      todayYmd: '2026-12-01',
+    });
+    assert.equal(interestDrill.totalInflowCents, snap.income.interestCents);
+    assert.equal(interestDrill.totalMatching, 1);
+
+    const homeLoanDrill = queryTransactionsDrilldown({
+      dataset: base,
+      input: { accountId: 'acc-home-loan', range: '30d' },
+      todayYmd: '2026-12-01',
+    });
+    assert.equal(homeLoanDrill.totalMatching, 1);
+    assert.equal(homeLoanDrill.transactions[0].id, 'hl-repay-1');
+  });
 });

@@ -6,6 +6,7 @@ import { CommandHeader } from './components/CommandHeader.js';
 import { InvestmentsView } from './components/InvestmentsView.js';
 import { LeakHunter } from './components/LeakHunter.js';
 import { PulseOverview } from './components/PulseOverview.js';
+import { SavingsView } from './components/SavingsView.js';
 import { SkeletonView } from './components/SkeletonView.js';
 import { type DrawerRequest, TransactionDrawer } from './components/TransactionDrawer.js';
 import { useUpPulseApp } from './hooks/useUpPulseApp.js';
@@ -123,6 +124,12 @@ export const App: React.FC = () => {
                   onOpenDrilldown={handleOpenDrilldown}
                   canSendMessage={capabilities.message}
                   onSendMessage={sendChatMessage}
+                />
+              )}
+              {tab === 'savings' && (
+                <SavingsView
+                  snapshot={snapshot}
+                  onOpenDrilldown={handleOpenDrilldown}
                 />
               )}
             </main>

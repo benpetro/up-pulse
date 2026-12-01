@@ -214,7 +214,17 @@ export const TransactionDrawer: React.FC<TransactionDrawerProps> = ({
             <span>
               Showing {filteredTx.length} of {data.totalMatching} matching
             </span>
-            <strong>Spend {formatExactCents(data.totalSpendCents)}</strong>
+            {data.totalInflowCents > 0 && data.totalSpendCents === 0 ? (
+              <strong style={{ color: 'var(--up-emerald-strong)' }}>
+                Inflow +{formatExactCents(data.totalInflowCents)}
+              </strong>
+            ) : data.totalInflowCents > 0 && data.totalSpendCents > 0 ? (
+              <strong>
+                In +{formatExactCents(data.totalInflowCents)} · Out {formatExactCents(data.totalSpendCents)}
+              </strong>
+            ) : (
+              <strong>Spend {formatExactCents(data.totalSpendCents)}</strong>
+            )}
           </div>
         )}
       </div>

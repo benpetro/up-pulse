@@ -18,7 +18,7 @@ Use the `up-dashboard` MCP tool `open_up_dashboard` whenever the user asks to:
 Call `open_up_dashboard` with optional parameters:
 - `accountScope`: `'all'` (default), `'joint'` (2Up Spending), `'personal'` (Individual Spending), or an account UUID
 - `range`: `'30d'` (default), `'3m'`, `'6m'`, or `'12m'`
-- `initialTab`: `'overview'` (default), `'bills'`, `'leaks'`, or `'investments'`
+- `initialTab`: `'overview'` (default), `'bills'`, `'leaks'`, `'investments'`, or `'savings'`
 - `excludeInvestments`: `true` (default) to keep investments separate from living spend, or `false` to include them
 
 The tool opens the interactive **Up Pulse** MCP App in the side pane (`aux_pane`) or left sidebar (`global`) and returns a concise live financial summary. For text-only Q&A without opening the dashboard, you may also call `get_up_spending_insights`.

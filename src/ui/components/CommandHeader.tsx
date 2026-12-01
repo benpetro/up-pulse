@@ -3,6 +3,7 @@ import {
   Activity,
   CalendarClock,
   Flame,
+  PiggyBank,
   RefreshCw,
   TrendingUp,
 } from 'lucide-react';
@@ -175,6 +176,18 @@ export const CommandHeader: React.FC<CommandHeaderProps> = ({
             <TrendingUp size={14} className="up-tab-icon is-wealth" />
             <span className="up-label-full">Investments</span>
             <span className="up-label-short">Invest</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'savings'}
+            className={`up-seg-btn ${tab === 'savings' ? 'is-active' : ''}`}
+            onClick={() => onTabChange('savings')}
+          >
+            <PiggyBank size={14} className="up-tab-icon is-wealth" />
+            <span className="up-label-full">Savings</span>
+            <span className="up-label-short">Save</span>
           </button>
         </nav>
 

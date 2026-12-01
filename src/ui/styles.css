@@ -2174,6 +2174,257 @@ select:focus-visible,
 }
 
 /* ============================================================
+   INCOMING CASHFLOW PANEL (WAGES + INTEREST + OTHER)
+   ============================================================ */
+.up-inflow-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.up-inflow-card {
+  appearance: none;
+  border: 1px solid var(--up-border);
+  background-color: var(--up-surface-raised);
+  border-radius: var(--up-radius-md);
+  padding: 12px 14px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  transition: border-color 160ms var(--up-ease), transform 160ms var(--up-ease),
+    background-color 160ms var(--up-ease);
+}
+
+.up-inflow-card:hover {
+  border-color: var(--up-emerald-border);
+  background-color: var(--up-surface);
+  transform: translateY(-1px);
+}
+
+.up-inflow-card.is-wages {
+  background-image: linear-gradient(135deg, var(--up-emerald-bg) 0%, transparent 72%);
+}
+
+.up-inflow-card.is-interest {
+  background-image: linear-gradient(135deg, var(--up-zap-bg) 0%, transparent 72%);
+}
+
+.up-inflow-card.is-other {
+  background-image: linear-gradient(135deg, var(--up-info-bg) 0%, transparent 72%);
+}
+
+.up-inflow-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.up-inflow-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--up-text);
+}
+
+.up-inflow-amount-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.up-inflow-amount {
+  font-size: 21px;
+  font-weight: 760;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+  color: var(--up-text);
+}
+
+.up-inflow-sources {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--up-border-subtle);
+}
+
+.up-inflow-source-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--up-text-secondary);
+}
+
+.up-inflow-source-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+/* ============================================================
+   SAVINGS & HOME LOAN TAB
+   ============================================================ */
+.up-offset-card {
+  background-color: var(--up-surface);
+  background-image: linear-gradient(
+    115deg,
+    var(--up-emerald-bg) 0%,
+    transparent 52%,
+    var(--up-indigo-bg) 100%
+  );
+  border: 1px solid var(--up-emerald-border);
+  border-radius: var(--up-radius-lg);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: var(--up-shadow-sm);
+}
+
+.up-offset-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.up-offset-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.up-savers-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.up-savers-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: 1 1 260px;
+  justify-content: flex-end;
+}
+
+.up-savers-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.up-saver-card {
+  appearance: none;
+  border: 1px solid var(--up-border);
+  background-color: var(--up-surface-raised);
+  border-radius: var(--up-radius-md);
+  padding: 12px 13px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  transition: border-color 160ms var(--up-ease), background-color 160ms var(--up-ease),
+    transform 160ms var(--up-ease);
+}
+
+.up-saver-card:hover {
+  border-color: var(--up-emerald-border);
+  background-color: var(--up-surface);
+  transform: translateY(-1px);
+}
+
+.up-saver-card.is-empty {
+  opacity: 0.7;
+}
+
+.up-saver-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.up-saver-card-name {
+  font-size: 13.5px;
+  font-weight: 660;
+  color: var(--up-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.up-saver-card-bal {
+  font-size: 19px;
+  font-weight: 760;
+  letter-spacing: -0.02em;
+  color: var(--up-text);
+  line-height: 1.15;
+}
+
+.up-saver-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--up-text-muted);
+}
+
+.up-saver-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.up-saver-badge {
+  font-size: 10.5px;
+  font-weight: 650;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background-color: var(--up-surface);
+  border: 1px solid var(--up-border-subtle);
+  color: var(--up-text-secondary);
+}
+
+.up-saver-badge.is-joint {
+  background-color: var(--up-indigo-bg);
+  border-color: var(--up-indigo-border);
+  color: var(--up-indigo-strong);
+}
+
+.up-saver-badge.is-bill {
+  background-color: var(--up-coral-bg);
+  border-color: var(--up-coral-border);
+  color: var(--up-coral-strong);
+}
+
+.up-saver-badge.is-locked {
+  background-color: var(--up-zap-bg);
+  border-color: var(--up-zap-border);
+  color: var(--up-zap-strong);
+}
+
+/* ============================================================
    RESPONSIVE CONTAINER QUERIES (AUX_PANE vs GLOBAL)
    ============================================================ */
 @container (max-width: 920px) {
@@ -2182,6 +2433,11 @@ select:focus-visible,
   }
 
   .up-guide-steps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .up-inflow-grid,
+  .up-offset-metrics {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -2227,18 +2483,29 @@ select:focus-visible,
   .up-nav-tabs {
     width: 100%;
     justify-content: space-between;
+    padding: 2px;
+    gap: 1px;
   }
 
   .up-nav-tabs .up-seg-btn {
-    flex: 1;
+    flex: 1 1 auto;
     justify-content: center;
-    padding: 5px 4px;
-    font-size: 12px;
+    padding: 5px 3px;
+    font-size: 11.5px;
     gap: 3px;
   }
 
   .up-nav-tabs .up-tab-icon {
     display: none;
+  }
+
+  .up-nav-tabs .up-seg-count {
+    padding: 1px 4px;
+    font-size: 10px;
+  }
+
+  .up-savers-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .up-header-nav-right {
