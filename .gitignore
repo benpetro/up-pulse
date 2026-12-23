@@ -3,5 +3,8 @@ dist/
 .DS_Store
 *.log
 state.json
+betashares.json
+.data/
+*.csv
 .env
 .env.*
